@@ -20,7 +20,12 @@ another agent's changes just because they are uncommitted.
   `20260512065037` through `20260622015032`; the workflow reports no unexplained
   historical migration gap.
 - Remote migration history currently matches local through
-  `20260629130011_add_popular_gym_rank.sql`.
+  `20260630153508_restore_signup_role_provisioning.sql`.
+- `20260630153508` restores the combined `handle_new_user()` signup trigger.
+  `20260628154817` had accidentally replaced it with profile/avatar-only logic,
+  so email signups after that point could have auth metadata role `trainer`
+  without matching `user_roles` or `trainers` rows. The migration backfilled
+  affected metadata-driven users, including `trainer.seed2@pickgympt.test`.
 - `20260629121227` adds trainer subscription plans (`Free`, `Mini`, `Basic`,
   `Pro`), stores each trainer's `subscription_plan`, enforces active student
   limits on `student_rosters`, and seeds 8,839 deduplicated gyms from

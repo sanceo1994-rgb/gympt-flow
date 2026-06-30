@@ -311,14 +311,18 @@ function ProfilePage() {
       trainerWeekStart.setDate(trainerWeekStart.getDate() + trainerWeekOffset * 7);
       const trainerWeekEnd = new Date(trainerWeekStart);
       trainerWeekEnd.setDate(trainerWeekEnd.getDate() + 7);
-      const { data: roleRow } = await supabase
+      const { data: roleRows } = await supabase
         .from("user_roles")
         .select("role")
-        .eq("user_id", user.id)
-        .maybeSingle();
+        .eq("user_id", user.id);
+      const dbRole = (roleRows ?? []).some((row) => row.role === "trainer")
+        ? "trainer"
+        : (roleRows ?? []).some((row) => row.role === "student")
+          ? "student"
+          : null;
 
-      if (!cancelled && (roleRow?.role === "trainer" || roleRow?.role === "student")) {
-        setRole(roleRow.role);
+      if (!cancelled && dbRole) {
+        setRole(dbRole);
       }
 
       const { data: profileRow } = await supabase
@@ -472,7 +476,7 @@ function ProfilePage() {
             ),
           );
         }
-      } else {
+      } else if (dbRole !== "trainer") {
         let roster = (
           await supabase
             .from("student_rosters")
@@ -634,6 +638,12 @@ function ProfilePage() {
           setRecentSession(recentMapped.find((s) => s.status !== "cancelled") ?? null);
           setRecentHistory(recentMapped);
         }
+      } else if (!cancelled) {
+        setAssignedTrainer(null);
+        setPendingRequests([]);
+        setWeeklySessions([]);
+        setRecentSession(null);
+        setRecentHistory([]);
       }
       if (!cancelled) setSessionsLoading(false);
     }
