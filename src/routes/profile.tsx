@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { supabase } from "@/integrations/supabase/client";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 import { normalizeDisplayName, pickDisplayName } from "@/lib/display-name";
 import { formatPhoneNumber } from "@/lib/phone";
 import { TrainerRankBadge } from "@/components/TrainerRankBadge";
@@ -672,8 +673,9 @@ function ProfilePage() {
             );
         }
       } else {
-        const cur = JSON.parse(localStorage.getItem("gympt-user") ?? "{}");
-        localStorage.setItem("gympt-user", JSON.stringify({ ...cur, name: normalizedName, email }));
+        const storage = getBrowserStorage();
+        const cur = JSON.parse(storage?.getItem("gympt-user") ?? "{}");
+        storage?.setItem("gympt-user", JSON.stringify({ ...cur, name: normalizedName, email }));
         window.dispatchEvent(new Event("gympt-auth"));
       }
       setName(normalizedName);

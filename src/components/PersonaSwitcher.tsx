@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { UserCog, X, LogOut, Check } from "lucide-react";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 
 /**
  * Floating bottom-left QA persona switcher.
  * Lets developers/PMs quickly assume different identities to test branching UX
  * (trainer vs student, verified vs not, registered student vs not).
  *
- * Writes the chosen persona to localStorage["gympt-user"] so it flows through
+ * Writes the chosen persona to browser auth storage so it flows through
  * `useAuth()` (see src/hooks/use-auth.ts → readVirtual).
  */
 
@@ -90,9 +91,9 @@ const BADGE_STYLE: Record<Persona["badge"], string> = {
 function applyPersona(p: Persona | null) {
   try {
     if (p) {
-      localStorage.setItem("gympt-user", JSON.stringify(p.user));
+      getBrowserStorage()?.setItem("gympt-user", JSON.stringify(p.user));
     } else {
-      localStorage.removeItem("gympt-user");
+      getBrowserStorage()?.removeItem("gympt-user");
     }
     window.dispatchEvent(new Event("gympt-auth"));
   } catch {}
@@ -102,7 +103,7 @@ function applyPersona(p: Persona | null) {
 
 function readActiveId(): string | null {
   try {
-    const raw = localStorage.getItem("gympt-user");
+    const raw = getBrowserStorage()?.getItem("gympt-user");
     if (!raw) return null;
     const u = JSON.parse(raw);
     const match = PERSONAS.find((p) => p.user.email === u.email);

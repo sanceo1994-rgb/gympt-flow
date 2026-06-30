@@ -6,6 +6,7 @@ import trainerImg from "@/assets/role-trainer.png";
 import studentImg from "@/assets/role-student.png";
 import logo from "@/assets/pickgympt-logo.png";
 import { supabase } from "@/integrations/supabase/client";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 import { formatPhoneNumber } from "@/lib/phone";
 import { needsDisplayNameRepair, pickDisplayName } from "@/lib/display-name";
 import { trackEvent } from "@/lib/analytics";
@@ -45,6 +46,8 @@ const PALETTES: { id: string; label: string; from: string; to: string }[] = [
 
 function clearLocalLoginState() {
   try {
+    getBrowserStorage()?.removeItem("gympt-user");
+    getBrowserStorage()?.removeItem("gympt-users");
     localStorage.removeItem("gympt-user");
     localStorage.removeItem("gympt-users");
     sessionStorage.removeItem("gympt-kakao-onboarding");
@@ -307,6 +310,8 @@ function Login() {
           ]);
         }
         try {
+          getBrowserStorage()?.removeItem("gympt-user");
+          getBrowserStorage()?.removeItem("gympt-users");
           localStorage.removeItem("gympt-user");
           localStorage.removeItem("gympt-users");
           window.dispatchEvent(new Event("gympt-auth"));

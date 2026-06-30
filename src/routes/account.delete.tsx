@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/hooks/use-auth";
 import { deleteMyAccount } from "@/lib/account.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 
 export const Route = createFileRoute("/account/delete")({
   head: () => ({ meta: [{ title: "회원 탈퇴 — 픽짐피티" }] }),
@@ -29,6 +30,8 @@ function DeleteAccountPage() {
     try {
       await deleteAccount({ data: { confirmation: "탈퇴합니다" } });
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+      getBrowserStorage()?.removeItem("gympt-user");
+      getBrowserStorage()?.removeItem("gympt-users");
       localStorage.removeItem("gympt-user");
       localStorage.removeItem("gympt-users");
       sessionStorage.clear();

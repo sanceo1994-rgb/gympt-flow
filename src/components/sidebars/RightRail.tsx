@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 import { pickDisplayName } from "@/lib/display-name";
 import { TrainerRankBadge } from "@/components/TrainerRankBadge";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -188,6 +189,8 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
   const handleLogout = async () => {
     await supabase.auth.signOut({ scope: "local" });
     try {
+      getBrowserStorage()?.removeItem("gympt-user");
+      getBrowserStorage()?.removeItem("gympt-users");
       localStorage.removeItem("gympt-user");
       localStorage.removeItem("gympt-users");
       window.dispatchEvent(new Event("gympt-auth"));

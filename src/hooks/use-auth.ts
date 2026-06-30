@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 import { pickDisplayName } from "@/lib/display-name";
 
 const VIRTUAL_KEY = "gympt-user";
@@ -24,7 +25,7 @@ function withSafeUserName(user: User | null): User | null {
 function readVirtual(): User | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(VIRTUAL_KEY);
+    const raw = getBrowserStorage()?.getItem(VIRTUAL_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw);
     return withSafeUserName({
