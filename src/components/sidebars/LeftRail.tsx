@@ -27,6 +27,7 @@ type SidebarTrainer = {
   avatar_url?: string | null;
   theme_from?: string | null;
   theme_to?: string | null;
+  featured_rank?: number | null;
 };
 
 function gymLabel(gym: string | null) {
@@ -63,15 +64,28 @@ function TrainerAvatar({
   );
 }
 
+type LeftRailAd = {
+  id: string;
+  label: string;
+  title: string;
+  description: string;
+  cta_label: string;
+  cta_href: string;
+  tone: string;
+  action: string;
+  image_url: string | null;
+};
+
 export function LeftRail() {
   const { user } = useAuth();
   const [trainers, setTrainers] = useState<SidebarTrainer[]>([]);
   const [myTrainer, setMyTrainer] = useState<SidebarTrainer | null>(null);
+  const [leftAds, setLeftAds] = useState<LeftRailAd[]>([]);
 
   const loadTrainers = useCallback(async () => {
     const { data, error } = await supabase
       .from("trainers")
-      .select("id,name,gym,created_at,avatar_url,theme_from,theme_to")
+      .select("id,name,gym,created_at,avatar_url,theme_from,theme_to,featured_rank")
       .order("created_at", { ascending: false });
 
     if (!error) {
@@ -98,6 +112,28 @@ export function LeftRail() {
         return name ? [{ ...trainer, name }] : [];
       }) as SidebarTrainer[],
     );
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadLeftAds = () => {
+      supabase
+        .from("app_ads" as never)
+        .select("id,label,title,description,cta_label,cta_href,tone,action,image_url")
+        .eq("is_active", true)
+        .eq("placement", "left_rail")
+        .order("priority", { ascending: true })
+        .then(({ data, error }) => {
+          if (cancelled || error) return;
+          setLeftAds((data ?? []) as unknown as LeftRailAd[]);
+        });
+    };
+    loadLeftAds();
+    window.addEventListener("focus", loadLeftAds);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", loadLeftAds);
+    };
   }, []);
 
   useEffect(() => {
@@ -187,24 +223,48 @@ export function LeftRail() {
         </Link>
 
         <div className="mt-12 space-y-2.5">
-          <div className="rounded-2xl bg-white border border-border p-3.5">
-            <span className="inline-flex items-center px-2 h-5 rounded-full bg-primary/10 text-primary text-[10px] font-black tracking-widest">
-              AD
-            </span>
-            <p className="mt-1.5 text-[15px] font-extrabold text-ink leading-tight">
-              픽짐피티 Pro
-              <br />첫 달 50% 할인
-            </p>
-            <p className="mt-1 text-[11.5px] text-ink-soft leading-relaxed">
-              학생 40명과 알림톡 600건을 포함해요.
-            </p>
-            <Link
-              to="/pricing"
-              className="mt-2.5 inline-flex h-8 items-center px-4 rounded-full bg-ink text-white text-[11.5px] font-bold w-full justify-center"
-            >
-              요금제 보기
-            </Link>
-          </div>
+          {leftAds.map((ad) => {
+            const toneClass =
+              ad.tone === "dark"
+                ? "bg-ink border-ink"
+                : ad.tone === "primary"
+                  ? "bg-primary/10 border-primary/20"
+                  : "bg-white border-border";
+            const labelClass =
+              ad.tone === "dark"
+                ? "bg-white/10 text-white"
+                : ad.tone === "primary"
+                  ? "bg-ink text-white"
+                  : "bg-primary/10 text-primary";
+            const titleClass = ad.tone === "dark" ? "text-white" : "text-ink";
+            const bodyClass = ad.tone === "dark" ? "text-white/65" : "text-ink-soft";
+            return (
+              <div key={ad.id} className={`overflow-hidden rounded-2xl border ${toneClass}`}>
+                {ad.image_url && (
+                  <div className="aspect-[16/9] w-full overflow-hidden bg-muted">
+                    <img src={ad.image_url} alt="" className="h-full w-full object-cover" />
+                  </div>
+                )}
+                <div className="p-3.5">
+                  <span className={`inline-flex h-5 items-center rounded-full px-2 text-[10px] font-black tracking-widest ${labelClass}`}>
+                    {ad.label}
+                  </span>
+                  <p className={`mt-1.5 whitespace-pre-line text-[15px] font-extrabold leading-tight ${titleClass}`}>
+                    {ad.title}
+                  </p>
+                  <p className={`mt-1 text-[11.5px] leading-relaxed ${bodyClass}`}>
+                    {ad.description}
+                  </p>
+                  <Link
+                    to={(ad.cta_href || "/pricing") as never}
+                    className="mt-2.5 inline-flex h-8 items-center px-4 rounded-full bg-ink text-white text-[11.5px] font-bold w-full justify-center"
+                  >
+                    {ad.cta_label}
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
 
           <section className="overflow-hidden rounded-2xl border border-border bg-white">
             <div className="px-3.5 pb-3 pt-3.5">
