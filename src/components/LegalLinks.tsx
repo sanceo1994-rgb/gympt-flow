@@ -2,10 +2,10 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
 const LINKS = [
-  { label: "이용약관", href: "/" },
-  { label: "개인정보처리방침", href: "/" },
-  { label: "환불정책", href: "/" },
-  { label: "광고/협업 문의", href: "mailto:pickgympt@gmail.com" },
+  { label: "이용약관", href: "/terms" },
+  { label: "개인정보처리방침", href: "/privacy" },
+  { label: "환불정책", href: "/refund" },
+  { label: "광고/협업 문의", href: "/partnership" },
 ];
 
 export function LegalLinks({ compact = false }: { compact?: boolean }) {
