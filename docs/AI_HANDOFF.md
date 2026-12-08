@@ -26,9 +26,16 @@ another agent's changes just because they are uncommitted.
     8,839 gyms, 4 plans, 2 empty buckets. All 56 migration versions up to
     `20261208064917` are recorded as applied. Test accounts, demo schedules and ads
     were left out on purpose.
-  - **The live site still uses the dev database.** Remaining: Auth URLs and Kakao
-    on prod, test against prod, switch the Vercel env vars, add a guarded prod
-    target to `scripts/supabase-workflow.mjs` (it only targets dev today).
+  - Auth URLs, the Kakao provider and the admin account are set on prod (2026-12-09).
+    A full Kakao login against prod has not been tried yet.
+  - **The live site still uses the dev database.** Remaining: test against prod,
+    switch the Vercel env vars, add a guarded prod target to
+    `scripts/supabase-workflow.mjs` (it only targets dev today).
+  - Owner's decision: email signup stays, but people are verified by phone, not by
+    email. Prod still has "Confirm email" on, so email signup there gives no session
+    until it is turned off.
+  - Kakao quick login needs `KAKAO_APP_ID` in `.env` and Vercel. Without it the login
+    page falls back to the OAuth redirect.
   - Every new migration must also reach prod before the live site needs it.
   - Known difference: `trainer_dashboard_responses` is `security_invoker` on prod.
     On dev it bypasses RLS and `anon` can read it. Fix dev with a migration.

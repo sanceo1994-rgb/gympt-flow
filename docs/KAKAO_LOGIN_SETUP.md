@@ -39,6 +39,8 @@ Use the actual local port and production domain when they differ.
 
 ## Security
 
+- Set `KAKAO_APP_ID` (the numeric app ID, not a secret) in `.env` and in Vercel. Quick login
+  only accepts tokens issued to that app. Without it, login falls back to the OAuth redirect.
 - Keep provider credentials only in Kakao Developers and Supabase Dashboard.
 - Do not add Kakao secrets to `.env`, Vercel client variables, or GitHub.
 - Only the application callback URLs should be added to the Supabase redirect allowlist.
