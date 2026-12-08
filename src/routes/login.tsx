@@ -350,10 +350,35 @@ function Login() {
     }
   };
 
-  const submitEmail = async () => {
+  // 이메일만 받아 기존 회원이면 비밀번호 입력으로, 처음이면 가입 절차로 보낸다.
+  const submitEmailAddress = async () => {
+    const email = emailPw.email.trim();
     setEmailErr(null);
-    if (!emailPw.email || !emailPw.password) {
-      setEmailErr("이메일과 비밀번호를 입력해주세요");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setEmailErr("이메일 주소를 확인해주세요");
+      return;
+    }
+    setEmailBusy(true);
+    const { data: exists, error } = await supabase.rpc("email_exists", { check_email: email });
+    setEmailBusy(false);
+    if (error) {
+      setEmailErr("확인하지 못했어요. 잠시 후 다시 시도해주세요.");
+      return;
+    }
+    setEmailPw({ email, password: "", confirm: "" });
+    if (exists) {
+      setEmailMode("login");
+      return;
+    }
+    setEmailMode("signup");
+    setProfile({ name: "", email, phone: "", avatar: "" });
+    setStep("consent");
+  };
+
+  const submitPassword = async () => {
+    setEmailErr(null);
+    if (!emailPw.password) {
+      setEmailErr("비밀번호를 입력해주세요");
       return;
     }
     setEmailBusy(true);
@@ -363,15 +388,17 @@ function Login() {
         password: emailPw.password,
       });
       if (error) {
-        const { data: exists } = await supabase.rpc("email_exists", { check_email: emailPw.email });
-        if (exists) {
-          setEmailBusy(false);
-          setEmailErr("비밀번호가 올바르지 않습니다");
-          return;
-        }
+        setEmailErr(
+          error.code === "invalid_credentials"
+            ? "비밀번호가 올바르지 않습니다"
+            : error.code === "email_not_confirmed"
+              ? "메일함에서 이메일 인증을 먼저 완료해주세요"
+              : "로그인하지 못했어요. 잠시 후 다시 시도해주세요.",
+        );
+        return;
       }
 
-      if (!error && data.user) {
+      if (data.user) {
         const [trainerResult, profileResult] = await Promise.all([
           supabase.from("trainers").select("name").eq("user_id", data.user.id).maybeSingle(),
           supabase.from("profiles").select("display_name").eq("id", data.user.id).maybeSingle(),
@@ -421,12 +448,6 @@ function Login() {
     } finally {
       setEmailBusy(false);
     }
-
-    // No matching credentials: continue into signup onboarding.
-    setEmailMode("signup");
-    setProfile({ name: "", email: emailPw.email, phone: "", avatar: "" });
-    setEmailPw((p) => ({ ...p, confirm: "" }));
-    setStep("consent");
   };
 
   const submitPasswordReset = async () => {
@@ -646,11 +667,20 @@ function Login() {
         </Link>
         {step !== "method" && step !== "done" && (
           <button
-            onClick={() => setStep(
-              step === "email" ? "method" :
-              step === "consent" ? (method === "email" ? "email" : "method") :
-              step === "role" ? "consent" : "role"
-            )}
+            onClick={() => {
+              setEmailErr(null);
+              // 비밀번호 입력 중이면 이메일 입력으로 먼저 돌아간다.
+              if (step === "email" && emailMode === "login") {
+                setEmailMode(null);
+                return;
+              }
+              if (step === "consent") setEmailMode(null);
+              setStep(
+                step === "email" ? "method" :
+                step === "consent" ? (method === "email" ? "email" : "method") :
+                step === "role" ? "consent" : "role"
+              );
+            }}
             className="self-start h-9 px-2.5 rounded-full inline-flex items-center gap-1 text-[12px] font-bold text-ink-soft hover:bg-muted"
           >
             <ChevronLeft className="h-4 w-4" /> 이전
@@ -697,54 +727,82 @@ function Login() {
             {step === "email" && (
               <div className="mt-6">
                 <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary">이메일로 계속하기</p>
-                <h2 className="mt-3 text-[24px] font-black leading-tight">한 번에 로그인 · 가입</h2>
+                <h2 className="mt-3 text-[24px] font-black leading-tight">
+                  {emailMode === "login" ? "다시 만나서 반가워요!" : "이메일을 입력해주세요"}
+                </h2>
                 <p className="mt-2 text-[13px] text-ink-soft">
-                  이메일을 입력하면 <b className="text-ink">기존 회원은 로그인</b>, <b className="text-ink">처음이라면 가입</b>으로 자동 분기해드려요.
+                  {emailMode === "login" ? (
+                    <>비밀번호를 입력하면 바로 로그인돼요.</>
+                  ) : (
+                    <>
+                      <b className="text-ink">기존 회원은 로그인</b>, <b className="text-ink">처음이라면 가입</b>으로 이어져요.
+                    </>
+                  )}
                 </p>
 
                 <form
                   className="mt-5 grid gap-3"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (!emailBusy && emailPw.email && emailPw.password) void submitEmail();
+                    if (emailBusy) return;
+                    void (emailMode === "login" ? submitPassword() : submitEmailAddress());
                   }}
                 >
-                  <Field
-                    label="이메일"
-                    type="email"
-                    value={emailPw.email}
-                    onChange={(v) => { setEmailPw((p) => ({ ...p, email: v })); setEmailErr(null); setEmailMode(null); }}
-                    placeholder="you@example.com"
-                  />
-                  <div>
-                    <Field
-                      label="비밀번호"
-                      type="password"
-                      value={emailPw.password}
-                      onChange={(v) => { setEmailPw((p) => ({ ...p, password: v })); setEmailErr(null); }}
-                      placeholder="영문+숫자+특수문자, 8자 이상"
-                    />
-                    {emailPw.password.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        <PwRule ok={emailPw.password.length >= 8} label="8자 이상" />
-                        <PwRule ok={/[a-zA-Z]/.test(emailPw.password)} label="영문" />
-                        <PwRule ok={/\d/.test(emailPw.password)} label="숫자" />
-                        <PwRule ok={/[^a-zA-Z0-9]/.test(emailPw.password)} label="특수문자" />
+                  {emailMode === "login" ? (
+                    <>
+                      <div className="flex h-12 items-center gap-2.5 rounded-xl border border-border bg-surface-muted pl-3.5 pr-1.5">
+                        <Mail className="h-4 w-4 shrink-0 text-ink-soft" />
+                        <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">
+                          {emailPw.email}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmailMode(null);
+                            setEmailErr(null);
+                          }}
+                          className="h-9 shrink-0 rounded-lg px-3 text-[12px] font-bold text-primary hover:bg-primary/10"
+                        >
+                          변경
+                        </button>
                       </div>
-                    )}
-                  </div>
+                      <Field
+                        key="password"
+                        label="비밀번호"
+                        type="password"
+                        autoFocus
+                        autoComplete="current-password"
+                        value={emailPw.password}
+                        onChange={(v) => { setEmailPw((p) => ({ ...p, password: v })); setEmailErr(null); }}
+                        placeholder="비밀번호를 입력해주세요"
+                      />
+                    </>
+                  ) : (
+                    <Field
+                      key="email"
+                      label="이메일"
+                      type="email"
+                      autoFocus
+                      autoComplete="username"
+                      value={emailPw.email}
+                      onChange={(v) => { setEmailPw((p) => ({ ...p, email: v })); setEmailErr(null); }}
+                      placeholder="you@example.com"
+                    />
+                  )}
 
                   {emailErr && <p className="text-[12px] font-bold text-destructive">{emailErr}</p>}
 
                   <button
                     type="submit"
-                    disabled={emailBusy || !emailPw.email || !emailPw.password}
+                    disabled={emailBusy || !(emailMode === "login" ? emailPw.password : emailPw.email)}
                     className="mt-3 h-12 w-full rounded-2xl bg-primary text-white text-[14px] font-extrabold disabled:opacity-40 inline-flex items-center justify-center gap-2 shadow-pop"
                   >
-                    계속하기 <ArrowRight className="h-4 w-4" />
+                    {emailBusy ? "확인 중..." : emailMode === "login" ? "로그인" : "계속하기"}
+                    {!emailBusy && <ArrowRight className="h-4 w-4" />}
                   </button>
                 </form>
 
+                {emailMode === "login" && (
                 <p className="mt-4 text-center text-[11.5px] text-ink-soft">
                   비밀번호를 잊으셨나요?{" "}
                   <button
@@ -759,12 +817,21 @@ function Login() {
                   >
                     재설정
                   </button>
+                  <br />
+                  카카오로 가입하셨다면 이전 화면에서 카카오톡 로그인을 눌러주세요.
                 </p>
+                )}
               </div>
             )}
 
             {step === "consent" && (
               <div className="mt-6">
+                {method === "email" && (
+                  <p className="mb-4 rounded-xl bg-primary/[0.06] px-3.5 py-3 text-[13px] leading-snug text-ink">
+                    처음 오셨네요! <b className="break-all text-primary">{profile.email}</b>로 가입을 시작할게요.
+                    비밀번호는 마지막 단계에서 정해요.
+                  </p>
+                )}
                 <h2 className="text-[22px] font-black leading-tight">잠깐, 약관에 동의해주세요</h2>
                 <p className="mt-2 text-[13px] text-ink-soft">가입을 위해 필수 약관에 동의가 필요해요.</p>
 
@@ -1328,6 +1395,14 @@ function RoleCard({ title, sub, img, active, onClick }: { title: string; sub: st
   );
 }
 
+/** "강남점" → "으로", "헬스센터" → "로" */
+function directionParticle(word: string) {
+  const code = word.trim().charCodeAt(word.trim().length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return "(으)로";
+  const final = code % 28;
+  return final === 0 || final === 8 ? "로" : "으로";
+}
+
 function GymSearchField({
   value,
   onChange,
@@ -1344,6 +1419,8 @@ function GymSearchField({
   requesterEmail?: string;
 }) {
   const [focused, setFocused] = useState(false);
+  // 목록에 없는 이름을 그대로 쓰기로 확정했을 때의 이름.
+  const [customName, setCustomName] = useState<string | null>(null);
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestGymName, setRequestGymName] = useState("");
   const [requestUrl, setRequestUrl] = useState("");
@@ -1379,8 +1456,15 @@ function GymSearchField({
 
   const pick = (gym: GymOption) => {
     onChange(gym.name, gym.id);
+    setCustomName(null);
     setFocused(false);
   };
+  const registerTyped = () => {
+    onChange(query, null);
+    setCustomName(query);
+    setFocused(false);
+  };
+  const isCustom = !!query && customName === query;
 
   const submitGymRequest = async () => {
     setRequestErr(null);
@@ -1428,10 +1512,10 @@ function GymSearchField({
             setFocused(true);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && results[0]) {
-              event.preventDefault();
-              pick(results[0]);
-            }
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (results[0]) pick(results[0]);
+            else if (query) registerTyped();
           }}
           placeholder={"\u3131, \uAC00, \uC5D0\uC774\uBE14\uC9D0, \uAC15\uB0A8\uC73C\uB85C \uAC80\uC0C9"}
           className="h-full min-w-0 flex-1 bg-transparent text-[14px] font-semibold text-ink outline-none placeholder:text-ink-soft/60"
@@ -1469,27 +1553,48 @@ function GymSearchField({
               </button>
             ))
           ) : (
-            <div className="px-3.5 py-4">
-              <p className="text-[12px] font-semibold text-ink-soft">
-                {"\uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC5B4\uC694. \uC9C1\uC811 \uC785\uB825\uD574\uB3C4 \uB429\uB2C8\uB2E4."}
-              </p>
+            <p className="px-3.5 pt-3.5 text-[12.5px] font-semibold text-ink-soft">
+              <b className="break-all text-ink">‘{query}’</b> 검색 결과가 없어요. 이 이름으로 등록할까요?
+            </p>
+          )}
+          {query && !results.some((gym) => gym.name === query) && (
+            <div className="p-2.5">
               <button
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  setRequestGymName(query);
-                  setRequestUrl("");
-                  setRequestDone(false);
-                  setRequestErr(null);
-                  setRequestOpen(true);
-                }}
-                className="mt-1.5 text-[11px] font-medium text-ink-soft underline underline-offset-2 hover:text-primary"
+                onClick={registerTyped}
+                className="flex min-h-12 w-full items-center gap-2.5 rounded-xl border-2 border-primary bg-primary/[0.06] px-3 py-2.5 text-left hover:bg-primary/10"
               >
-                \uD639\uC2DC \uB0B4\uAC00 \uC18D\uD55C \uD5EC\uC2A4\uC7A5\uC774 \uAC80\uC0C9\uB418\uC9C0 \uC54A\uB098\uC694?
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-white">
+                  <Check className="h-3.5 w-3.5" strokeWidth={3.5} />
+                </span>
+                <span className="min-w-0 break-all text-[14px] font-bold text-ink">
+                  <b className="font-black text-primary">‘{query}’</b>
+                  {directionParticle(query)} 등록
+                </span>
               </button>
             </div>
           )}
         </div>
+      )}
+      {isCustom && !focused && (
+        <p className="mt-1.5 text-[12px] font-semibold text-ink-soft">
+          <b className="break-all font-black text-primary">‘{query}’</b>
+          {directionParticle(query)} 등록돼요.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setRequestGymName(query);
+              setRequestUrl("");
+              setRequestDone(false);
+              setRequestErr(null);
+              setRequestOpen(true);
+            }}
+            className="underline underline-offset-2 hover:text-primary"
+          >
+            검색 목록에도 추가 요청하기
+          </button>
+        </p>
       )}
 
       <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
@@ -1567,7 +1672,7 @@ function GymSearchField({
   );
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", hint, action }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; hint?: string; action?: ReactNode }) {
+function Field({ label, value, onChange, placeholder, type = "text", hint, action, autoFocus, autoComplete }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; hint?: string; action?: ReactNode; autoFocus?: boolean; autoComplete?: string }) {
   return (
     <label className="block">
       <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft inline-flex items-center gap-2 flex-wrap">
@@ -1580,6 +1685,8 @@ function Field({ label, value, onChange, placeholder, type = "text", hint, actio
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          autoFocus={autoFocus}
+          autoComplete={autoComplete}
           className={`h-11 w-full px-3.5 rounded-xl bg-surface-muted border border-border focus:bg-white focus:border-ink outline-none text-[14px] font-semibold text-ink ${action ? "pr-[88px]" : ""}`}
         />
         {action && (
