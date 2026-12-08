@@ -55,9 +55,8 @@ another agent's changes just because they are uncommitted.
 - The new screens were checked against a local stand-in database, not yet with a
   signed-in account on the dev project.
 - **Email login asks for the email only**, then branches on `email_exists`: members
-  get a password field, new people go to signup where the password is set. The
-  mobile signup step has no gym field, so registering a typed gym name is only
-  possible from `sm` width up.
+  get a password field, new people go to signup where the password is set. Trainers
+  can pick a listed gym or register a typed name on both desktop and mobile.
 - The Basic-plan limit on `trainer_default_closed_slots` is checked in the UI only;
   its RLS checks ownership, not the plan.
 - The build and `npx tsc --noEmit` both pass with no errors (2026-12-08).

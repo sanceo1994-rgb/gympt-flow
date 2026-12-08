@@ -887,6 +887,13 @@ function Login() {
                   onComplete={completeSignup}
                   phoneVerified={phoneVerified}
                   onPhoneVerified={() => setVerifiedPhone(profile.phone)}
+                  isTrainer={role === "trainer"}
+                  gymName={trainerGym}
+                  onGymChange={(name, gymId) => {
+                    setTrainerGym(name);
+                    setTrainerGymId(gymId ?? null);
+                  }}
+                  gyms={gymOptions}
                 />
                 <div className="hidden sm:block">
                 <h2 className="text-[22px] font-black leading-tight">가입 정보를 확인해주세요</h2>
@@ -1177,6 +1184,10 @@ function MobileSignupConfirm({
   onComplete,
   phoneVerified,
   onPhoneVerified,
+  isTrainer,
+  gymName,
+  onGymChange,
+  gyms,
 }: {
   method: "kakao" | "email";
   profile: { name: string; email: string; phone: string; avatar: string };
@@ -1187,14 +1198,24 @@ function MobileSignupConfirm({
   onComplete: () => void;
   phoneVerified: boolean;
   onPhoneVerified: () => void;
+  isTrainer: boolean;
+  gymName: string;
+  onGymChange: (name: string, gymId?: string | null) => void;
+  gyms: GymOption[];
 }) {
-  type StepKey = "name" | "phone" | "email" | "password" | "confirm";
+  type StepKey = MobileStepKey;
   const [active, setActive] = useState<StepKey>("name");
+  // The gym is optional, as on desktop; skipping still counts as answered.
+  const [gymSkipped, setGymSkipped] = useState(false);
+  const hasGym = gymName.trim().length > 0;
 
   // Kakao already has a password (and a real profile photo), so those steps
   // only apply to email signup.
   const steps = [
     { key: "name" as const, label: "이름", icon: UserRound, value: profile.name, valid: profile.name.trim().length > 0 },
+    ...(isTrainer
+      ? [{ key: "gym" as const, label: "소속 헬스장", icon: Building2, value: hasGym ? gymName : "나중에 입력할게요", valid: hasGym || gymSkipped }]
+      : []),
     { key: "phone" as const, label: "전화번호", icon: Phone, value: profile.phone, valid: phoneVerified },
     { key: "email" as const, label: "이메일", icon: Mail, value: profile.email, valid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email.trim()) },
     ...(method === "email"
@@ -1238,7 +1259,8 @@ function MobileSignupConfirm({
   };
 
   const moveNext = () => {
-    if (!current.valid) return;
+    if (current.key === "gym") setGymSkipped(!hasGym);
+    else if (!current.valid) return;
     const next = steps[currentIndex + 1];
     if (next) setActive(next.key);
     else onComplete();
@@ -1263,7 +1285,8 @@ function MobileSignupConfirm({
         <div className="mt-5 grid gap-2">
           {completionOrder.map((key) => {
             const step = steps.find((s) => s.key === key);
-            if (!step) return null;
+            // Adding the card while typing would push the search list down.
+            if (!step || (key === "gym" && active === "gym")) return null;
             const StepIcon = step.icon;
             return (
               <button
@@ -1299,25 +1322,39 @@ function MobileSignupConfirm({
               <p className="mt-0.5 text-[19px] font-black leading-tight">{mobileQuestion(current.key)}</p>
             </div>
           </div>
-          <span className="relative mt-4 block">
-            <input
-              autoFocus
-              type={current.key === "password" || current.key === "confirm" ? "password" : current.key === "email" ? "email" : "text"}
-              inputMode={current.key === "phone" ? "numeric" : current.key === "email" ? "email" : "text"}
-              value={current.value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") moveNext();
-              }}
-              placeholder={mobilePlaceholder(current.key)}
-              className={`h-14 w-full rounded-2xl border border-white/10 bg-white px-4 text-[17px] font-black text-ink outline-none placeholder:text-ink-soft/45 focus:ring-4 focus:ring-primary/30 ${current.key === "phone" ? "pr-[92px]" : ""}`}
-            />
-            {current.key === "phone" && (
-              <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                <PhoneVerifyTrigger otp={phoneOtp} />
-              </span>
-            )}
-          </span>
+          {current.key === "gym" ? (
+            <div className="mt-4">
+              <GymSearchField
+                variant="mobile"
+                value={gymName}
+                onChange={onGymChange}
+                gyms={gyms}
+                requesterName={profile.name}
+                requesterPhone={profile.phone}
+                requesterEmail={profile.email}
+              />
+            </div>
+          ) : (
+            <span className="relative mt-4 block">
+              <input
+                autoFocus
+                type={current.key === "password" || current.key === "confirm" ? "password" : current.key === "email" ? "email" : "text"}
+                inputMode={current.key === "phone" ? "numeric" : current.key === "email" ? "email" : "text"}
+                value={current.value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") moveNext();
+                }}
+                placeholder={mobilePlaceholder(current.key)}
+                className={`h-14 w-full rounded-2xl border border-white/10 bg-white px-4 text-[17px] font-black text-ink outline-none placeholder:text-ink-soft/45 focus:ring-4 focus:ring-primary/30 ${current.key === "phone" ? "pr-[92px]" : ""}`}
+              />
+              {current.key === "phone" && (
+                <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+                  <PhoneVerifyTrigger otp={phoneOtp} />
+                </span>
+              )}
+            </span>
+          )}
           {current.key === "password" && emailPw.password.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               <PwRule ok={emailPw.password.length >= 8} label="8자 이상" />
@@ -1330,10 +1367,10 @@ function MobileSignupConfirm({
           <button
             type="button"
             onClick={moveNext}
-            disabled={emailBusy || !current.valid}
+            disabled={emailBusy || (current.key !== "gym" && !current.valid)}
             className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-[15px] font-extrabold text-white shadow-pop disabled:opacity-40"
           >
-            {emailBusy ? "처리 중..." : "다음"}
+            {emailBusy ? "처리 중..." : current.key === "gym" && !hasGym ? "건너뛰기" : "다음"}
             {!emailBusy && <ArrowUp className="h-4 w-4 rotate-90" />}
           </button>
         </div>
@@ -1342,7 +1379,10 @@ function MobileSignupConfirm({
   );
 }
 
-function mobileQuestion(key: "name" | "phone" | "email" | "password" | "confirm") {
+type MobileStepKey = "name" | "gym" | "phone" | "email" | "password" | "confirm";
+
+function mobileQuestion(key: MobileStepKey) {
+  if (key === "gym") return "어느 헬스장에 계세요?";
   if (key === "name") return "어떻게 불러드릴까요?";
   if (key === "phone") return "연락받을 번호는요?";
   if (key === "email") return "로그인 이메일은요?";
@@ -1351,7 +1391,7 @@ function mobileQuestion(key: "name" | "phone" | "email" | "password" | "confirm"
   return "";
 }
 
-function mobilePlaceholder(key: "name" | "phone" | "email" | "password" | "confirm") {
+function mobilePlaceholder(key: MobileStepKey) {
   if (key === "name") return "홍길동";
   if (key === "phone") return "010-0000-0000";
   if (key === "email") return "you@example.com";
@@ -1410,6 +1450,7 @@ function GymSearchField({
   requesterName,
   requesterPhone,
   requesterEmail,
+  variant = "default",
 }: {
   value: string;
   onChange: (value: string, gymId?: string | null) => void;
@@ -1417,7 +1458,10 @@ function GymSearchField({
   requesterName?: string;
   requesterPhone?: string;
   requesterEmail?: string;
+  /** "mobile" sits in the dark signup card: no label, and the list pushes content down. */
+  variant?: "default" | "mobile";
 }) {
+  const mobile = variant === "mobile";
   const [focused, setFocused] = useState(false);
   // 목록에 없는 이름을 그대로 쓰기로 확정했을 때의 이름.
   const [customName, setCustomName] = useState<string | null>(null);
@@ -1494,7 +1538,7 @@ function GymSearchField({
 
   return (
     <label className="relative block">
-      <span className="flex items-center justify-between gap-2">
+      <span className={mobile ? "sr-only" : "flex items-center justify-between gap-2"}>
         <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft inline-flex items-center gap-2 flex-wrap">
           {"\uC18C\uC18D \uD5EC\uC2A4\uC7A5"}
           <span className="text-[10.5px] font-medium normal-case tracking-normal text-muted-foreground">
@@ -1502,9 +1546,16 @@ function GymSearchField({
           </span>
         </span>
       </span>
-      <div className="mt-1.5 flex h-11 items-center gap-2 rounded-xl border border-border bg-surface-muted px-3.5 focus-within:border-ink focus-within:bg-white">
+      <div
+        className={
+          mobile
+            ? "flex h-14 items-center gap-2 rounded-2xl bg-white px-4 focus-within:ring-4 focus-within:ring-primary/30"
+            : "mt-1.5 flex h-11 items-center gap-2 rounded-xl border border-border bg-surface-muted px-3.5 focus-within:border-ink focus-within:bg-white"
+        }
+      >
         <Building2 className="h-4 w-4 shrink-0 text-ink-soft" />
         <input
+          autoFocus={mobile}
           value={value}
           onFocus={() => setFocused(true)}
           onChange={(event) => {
@@ -1518,11 +1569,13 @@ function GymSearchField({
             else if (query) registerTyped();
           }}
           placeholder={"\u3131, \uAC00, \uC5D0\uC774\uBE14\uC9D0, \uAC15\uB0A8\uC73C\uB85C \uAC80\uC0C9"}
-          className="h-full min-w-0 flex-1 bg-transparent text-[14px] font-semibold text-ink outline-none placeholder:text-ink-soft/60"
+          className={`h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-soft/60 ${mobile ? "text-[16px] font-black" : "text-[14px] font-semibold"}`}
         />
       </div>
       {focused && (query || results.length > 0) && (
-        <div className="absolute left-0 right-0 top-[74px] z-30 overflow-hidden rounded-2xl border border-border bg-white shadow-pop">
+        <div
+          className={`rounded-2xl border border-border bg-white ${mobile ? "mt-2 max-h-[260px] overflow-y-auto" : "absolute left-0 right-0 top-[74px] z-30 overflow-hidden shadow-pop"}`}
+        >
           {showingPopular && (
             <div className="border-b border-border bg-primary/5 px-3.5 py-2 text-[11px] font-black text-primary">
               {"\uD604\uC7AC \uC778\uAE30 \uD5EC\uC2A4\uC7A5"}
@@ -1578,7 +1631,7 @@ function GymSearchField({
         </div>
       )}
       {isCustom && !focused && (
-        <p className="mt-1.5 text-[12px] font-semibold text-ink-soft">
+        <p className={`mt-1.5 text-[12px] font-semibold ${mobile ? "text-white/70" : "text-ink-soft"}`}>
           <b className="break-all font-black text-primary">‘{query}’</b>
           {directionParticle(query)} 등록돼요.{" "}
           <button
