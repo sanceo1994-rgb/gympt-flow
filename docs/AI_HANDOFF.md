@@ -32,8 +32,11 @@ another agent's changes just because they are uncommitted.
     switch the Vercel env vars, add a guarded prod target to
     `scripts/supabase-workflow.mjs` (it only targets dev today).
   - Owner's decision: email signup stays, but people are verified by phone, not by
-    email. Prod still has "Confirm email" on, so email signup there gives no session
-    until it is turned off.
+    email. "Confirm email" is off on prod.
+  - Phone verification gaps, deferred by the owner until SMS is connected, to close
+    before the live switch: it is only enforced in the UI (and `/signup-email` skips
+    it), `confirmUserPhone` trusts the `userId` it is given, and the test numbers in
+    `phone-otp.functions.ts` also work in production.
   - Kakao quick login needs `KAKAO_APP_ID` in `.env` and Vercel. Without it the login
     page falls back to the OAuth redirect.
   - Every new migration must also reach prod before the live site needs it.
