@@ -31,7 +31,7 @@ another agent's changes just because they are uncommitted.
   in-memory demos, not connected to the database. Proposed real design: keep
   `time_slots` hourly, add `pt_sessions.duration_minutes` and an overlap
   exclusion constraint.
-- The build passes; `npx tsc --noEmit` reports 20 errors at this checkpoint.
+- The build and `npx tsc --noEmit` both pass with no errors (2026-12-08).
 
 ## Current database state
 

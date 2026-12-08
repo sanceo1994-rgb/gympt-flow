@@ -46,7 +46,7 @@ export function MobileAccountHeader() {
       supabase
         .from("profiles")
         .select("display_name,avatar_url")
-        .eq("user_id", user.id)
+        .eq("id", user.id)
         .maybeSingle(),
     ])
       .then(([trainerResult, profileResult]) => {

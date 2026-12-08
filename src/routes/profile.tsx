@@ -347,7 +347,7 @@ function ProfilePage() {
     if (!user) return;
     let cancelled = false;
 
-    async function loadProfile() {
+    const loadProfile = async () => {
       setSessionsLoading(true);
       const weekStart = new Date();
       const mondayDistance = (weekStart.getDay() + 6) % 7;
@@ -745,7 +745,7 @@ function ProfilePage() {
         setRecentHistory([]);
       }
       if (!cancelled) setSessionsLoading(false);
-    }
+    };
 
     loadProfile();
     return () => {
@@ -1319,7 +1319,7 @@ function ProfilePage() {
                     {[
                       `학생 ${p.activeStudentLimit}명까지`,
                       `알림톡 ${p.monthlyAlimtalkLimit.toLocaleString()}건`,
-                      p.extraAlimtalkPurchaseEnabled ? "추가 알림톡 구매 가능" : "추가 알림톡 구매 불가",
+                      p.extraPurchaseEnabled ? "추가 알림톡 구매 가능" : "추가 알림톡 구매 불가",
                     ].map((perk) => (
                       <li key={perk} className="flex items-start gap-1.5 text-[12px] text-ink">
                         <Check className="h-3.5 w-3.5 text-primary mt-0.5 shrink-0" />

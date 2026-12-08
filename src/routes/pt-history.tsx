@@ -97,7 +97,7 @@ function PTHistory() {
     }
 
     let cancelled = false;
-    async function loadHistory() {
+    const loadHistory = async () => {
       setLoading(true);
       const [{ data: sessions }, { data: roster }] = await Promise.all([
         supabase
@@ -116,7 +116,7 @@ function PTHistory() {
       setHistory(((sessions ?? []) as SessionRow[]).map(historyRow));
       setRemaining({ current: roster?.remaining_sessions ?? 0, total: roster?.total_sessions ?? 0 });
       setLoading(false);
-    }
+    };
     void loadHistory();
     return () => {
       cancelled = true;

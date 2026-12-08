@@ -547,7 +547,7 @@ function Login() {
         console.error("[phone] confirmUserPhone failed (kakao signup):", e instanceof Error ? e.message : e),
       );
 
-      const writes = [
+      const writes: PromiseLike<{ error: { message: string } | null }>[] = [
         supabase.from("profiles").upsert({
           id: kakaoUser.id,
           display_name: profile.name,
