@@ -1263,6 +1263,7 @@ export type Database = {
           intro: string | null
           name: string
           onboarding_seen: string[]
+          specs: string[]
           subscription_plan: string
           theme_from: string
           theme_to: string
@@ -1281,6 +1282,7 @@ export type Database = {
           intro?: string | null
           name: string
           onboarding_seen?: string[]
+          specs?: string[]
           subscription_plan?: string
           theme_from?: string
           theme_to?: string
@@ -1299,6 +1301,7 @@ export type Database = {
           intro?: string | null
           name?: string
           onboarding_seen?: string[]
+          specs?: string[]
           subscription_plan?: string
           theme_from?: string
           theme_to?: string

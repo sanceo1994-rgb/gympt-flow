@@ -4,21 +4,19 @@ import { AppShell } from "@/components/AppShell";
 import {
   Check,
   Ban,
-  Info,
   X,
   Lock,
   Instagram,
   Megaphone,
-  Award,
   Coffee,
-  Sparkles,
   Camera,
   CalendarClock,
   Clock3,
   CalendarOff,
   Crown,
 } from "lucide-react";
-import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { TrainerIntroSection } from "@/components/trainer-page/TrainerIntroSection";
+import { TrainerPageForm } from "@/components/trainer-page/TrainerPageForm";
 import {
   Dialog,
   DialogContent,
@@ -39,7 +37,6 @@ import {
   sessionCells,
 } from "@/lib/maximize-schedule";
 import { pickDisplayName } from "@/lib/display-name";
-import { TrainerRankBadge } from "@/components/TrainerRankBadge";
 import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
 import { OnboardingTour, type TourStep } from "@/components/OnboardingTour";
@@ -69,24 +66,6 @@ const LEGACY_TRAINER_THEMES: Record<string, { from: string; to: string }> = {
   "cdec3cbd-c840-407a-a3a1-f8cb987d5359": { from: "#16A34A", to: "#86EFAC" },
   "95d63246-1b34-419e-97e3-2ae8d3e62bc3": { from: "#F59E0B", to: "#FDE68A" },
   "2d0fdf86-5a16-4b11-b2ca-4da63b8b075c": { from: "#7C3AED", to: "#C4B5FD" },
-};
-
-const TRAINER_SPECS: Record<string, string[]> = {
-  [DEFAULT_TRAINER_ID]: ["2024 NPC 보디빌딩 1위", "NSCA-CPT", "생활스포츠지도사 2급", "FMS Lv.2"],
-  "ab0645e2-8477-43da-8d6f-7ccc0bba078a": [
-    "여성 체형교정",
-    "초보자 근력 루틴",
-    "생활스포츠지도사 2급",
-    "FMS Lv.1",
-  ],
-  "cdec3cbd-c840-407a-a3a1-f8cb987d5359": ["근비대 전문", "체력 향상", "NSCA-CPT", "운동기록 코칭"],
-  "95d63246-1b34-419e-97e3-2ae8d3e62bc3": ["재활 PT", "코어 안정화", "필라테스 기반", "자세 분석"],
-  "2d0fdf86-5a16-4b11-b2ca-4da63b8b075c": [
-    "다이어트 전문",
-    "바디프로필",
-    "식단 코칭",
-    "체성분 관리",
-  ],
 };
 
 const BOOKING_TOUR_STEPS: TourStep[] = [
@@ -131,6 +110,7 @@ type BookingTrainer = {
   name: string;
   gym: string | null;
   intro: string | null;
+  specs?: string[] | null;
   avatar_url?: string | null;
   instagram_url?: string | null;
   theme_from?: string | null;
@@ -386,6 +366,7 @@ function Booking() {
   const [pageTrainerId, setPageTrainerId] = useState<string>(() => requestedTrainerId());
   const trainerRank = useTrainerRank(pageTrainerId);
   const [matchError, setMatchError] = useState<string | null>(null);
+  const [pageEditOpen, setPageEditOpen] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [galleryManagerOpen, setGalleryManagerOpen] = useState(false);
   const galleryInputRef = React.useRef<HTMLInputElement>(null);
@@ -426,10 +407,18 @@ function Booking() {
   const weekRangeLabel = useMemo(() => {
     const start = weekDates[0];
     const end = weekDates[6];
-    return `${start.getMonth() + 1}.${start.getDate()} (${DAYS[start.getDay()]}) - ${
+    return `${start.getMonth() + 1}.${start.getDate()} (${DAYS[0]}) - ${
       end.getMonth() + 1
-    }.${end.getDate()} (${DAYS[end.getDay()]})`;
+    }.${end.getDate()} (${DAYS[6]})`;
   }, [weekDates]);
+
+  const weekName = useMemo(() => {
+    const thisMonday = new Date(`${nextWeekStart()}T00:00:00`);
+    thisMonday.setDate(thisMonday.getDate() - 7);
+    const week = requestedWeekStart();
+    if (week === nextWeekStart()) return "다음 주";
+    return week === formatLocalISODate(thisMonday) ? "이번 주" : "";
+  }, [locationSearch]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -464,7 +453,7 @@ function Booking() {
 
       const { data: themedTrainer, error: themedTrainerError } = await supabase
         .from("trainers")
-        .select("id,user_id,name,gym,intro,avatar_url,instagram_url,theme_from,theme_to,gallery_urls,onboarding_seen,subscription_plan,gym_id")
+        .select("id,user_id,name,gym,intro,specs,avatar_url,instagram_url,theme_from,theme_to,gallery_urls,onboarding_seen,subscription_plan,gym_id")
         .eq("id", currentTrainerId)
         .maybeSingle();
 
@@ -659,22 +648,12 @@ function Booking() {
     !rosterLoading && (gateState === "owner" || (gateState === "registered" && !!bookingSchedule));
   const showGateOverlay = !authLoading && !rosterLoading && !effectiveUnlocked;
   const displayTrainerName = trainerRecord?.name || "";
-  const displayTrainerInitial = displayTrainerName.charAt(0);
-  const displayTrainerGym = trainerRecord?.gym || "소속 센터 준비 중";
-  const displayTrainerIntro = trainerRecord?.intro;
-  const displayInstagramUrl = trainerRecord?.instagram_url || "https://instagram.com/";
+  const displayInstagramUrl = trainerRecord?.instagram_url;
   const trainerTheme = {
     from: trainerRecord?.theme_from || "#FF4E97",
     to: trainerRecord?.theme_to || "#FF6FB1",
   };
   const galleryPhotos = (trainerRecord?.gallery_urls ?? []).filter(Boolean);
-  const displayTrainerSpecs = TRAINER_SPECS[pageTrainerId] ?? [
-    "생활스포츠지도사 2급",
-    "체형 분석",
-    "1:1 맞춤 PT",
-    "식단 코칭",
-  ];
-
   const handleNotStudent = () => {
     setMatchError(
       "괜찮아요! 트레이너님께 등록 요청을 보내거나, 다른 트레이너의 페이지를 둘러볼 수 있어요.",
@@ -1104,59 +1083,29 @@ function Booking() {
     else setWeekPoints((p) => Math.min(10, p + amount));
   };
 
-  const awardPointReason = async (
-    reason: "empty_slot" | "five_or_more",
-    label: string,
-    delay: number,
-  ) => {
-    if (!user || String(user.id).startsWith("virtual-")) return;
-    try {
-      const weekStart = currentPointWeekStartISO();
-      const { data: existingRows, error: existingError } = await supabase
-        .from("points" as never)
-        .select("amount,reason")
-        .eq("user_id", user.id)
-        .eq("week_start", weekStart);
-      if (existingError) throw existingError;
-
-      const existing = (existingRows ?? []) as unknown as { amount: number; reason: string }[];
-      const currentTotal = existing.reduce((sum, row) => sum + (row.amount ?? 0), 0);
-      if (currentTotal >= 10 || existing.some((row) => row.reason === reason)) {
-        setWeekPoints(Math.min(10, currentTotal));
-        return;
-      }
-
-      const amount = Math.min(10 - currentTotal, 10);
-      if (amount <= 0) return;
-
-      const { error: insertError } = await supabase.from("points" as never).insert({
-        user_id: user.id,
-        amount,
-        reason,
-        week_start: weekStart,
-      } as never);
-      if (insertError) throw insertError;
-
-      const { data: refreshedRows, error: refreshError } = await supabase
-        .from("points" as never)
-        .select("amount")
-        .eq("user_id", user.id)
-        .eq("week_start", weekStart);
-      if (refreshError) throw refreshError;
-
-      const refreshedTotal = ((refreshedRows ?? []) as unknown as { amount: number }[]).reduce(
-        (sum, row) => sum + (row.amount ?? 0),
-        0,
-      );
-      const nextTotal = Math.min(10, refreshedTotal);
-      setWeekPoints(nextTotal);
-      if (refreshedTotal > currentTotal) {
-        setTimeout(() => showPointToast(amount, label, nextTotal), delay);
-      }
-    } catch {
-      setToast({ title: "포인트 저장에 실패했어요", sub: "잠시 후 다시 시도해주세요." });
+  // The database checks the saved picks and the weekly limit itself.
+  const claimPoints = async () => {
+    if (!bookingSchedule) return;
+    const { data: reason, error } = await supabase.rpc(
+      "claim_booking_points" as never,
+      { p_schedule_id: bookingSchedule.id } as never,
+    );
+    if (error) {
+      console.error("[points] claim failed", error.message);
+      setToast({ title: "포인트를 적립하지 못했어요", sub: "고른 시간은 잘 전달됐어요." });
       setTimeout(() => setToast(null), 2600);
+      return;
     }
+    if (!reason) return;
+    setTimeout(
+      () =>
+        showPointToast(
+          10,
+          reason === "empty_slot" ? "비어 있던 시간을 골라줬어요" : "5시간 이상 골라줬어요",
+          10,
+        ),
+      1200,
+    );
   };
 
   const handleSubmit = () =>
@@ -1179,11 +1128,7 @@ function Booking() {
       if (!saved) return;
 
       if (!unavailable && user && !String(user.id).startsWith("virtual-")) {
-        if (hasEmpty) {
-          void awardPointReason("empty_slot", "\ube44\uc5b4\uc788\ub358 \uc2dc\uac04\uc744 \uace8\ub77c\uc92c\uc5b4\uc694", 1200);
-        } else if (fivePlus) {
-          void awardPointReason("five_or_more", "5시간 이상 골라줬어요", 1800);
-        }
+        void claimPoints();
       } else if (!unavailable && (hasEmpty || fivePlus)) {
         // virtual user: simulate point gain locally
         const gain = Math.min(10, hasEmpty ? 10 : 0);
@@ -1202,15 +1147,13 @@ function Booking() {
   if (!trainerRecord) {
     return (
       <AppShell>
-        <div
-          className="overflow-hidden rounded-2xl border border-border bg-white"
-          aria-label="트레이너 정보를 불러오는 중"
-        >
-          <div className="h-16 animate-pulse bg-surface-muted" />
-          <div className="space-y-3 px-6 py-5">
-            <div className="h-7 w-48 animate-pulse rounded-lg bg-surface-muted" />
-            <div className="h-4 w-full animate-pulse rounded bg-surface-muted" />
-            <div className="h-4 w-4/5 animate-pulse rounded bg-surface-muted" />
+        <div className="animate-pulse" aria-label="트레이너 정보를 불러오는 중">
+          <div className="-mx-5 -mt-6 h-36 bg-surface-muted/70 sm:mx-0 sm:mt-0 sm:h-44 sm:rounded-[32px]" />
+          <div className="sm:px-8">
+            <div className="-mt-12 h-28 w-28 rounded-[32px] bg-surface-muted ring-[6px] ring-white" />
+            <div className="mt-6 h-10 w-52 rounded-xl bg-surface-muted/70" />
+            <div className="mt-12 h-5 w-full max-w-[560px] rounded-lg bg-surface-muted/70" />
+            <div className="mt-3 h-5 w-4/5 max-w-[460px] rounded-lg bg-surface-muted/70" />
           </div>
         </div>
       </AppShell>
@@ -1219,328 +1162,134 @@ function Booking() {
 
   return (
     <AppShell>
-      {/* Trainer profile — restructured, no overlap */}
-      <section className="relative rounded-2xl border border-border overflow-hidden bg-white">
-        {galleryPhotos.length > 0 ? (
-          <>
-            {/* Mobile: first photo only */}
-            <div className="h-56 sm:hidden">
-              <img src={galleryPhotos[0]} alt="" className="h-full w-full object-cover" />
-            </div>
-            {/* Desktop/wide: multiple photos side by side */}
-            <div className="hidden h-72 sm:flex sm:gap-0.5">
-              {galleryPhotos.slice(0, 4).map((url, i) => (
-                <div key={i} className="flex-1 min-w-0 overflow-hidden">
-                  <img src={url} alt="" className="h-full w-full object-cover" />
-                </div>
-              ))}
-            </div>
-          </>
-        ) : (
-          <div
-            className="h-16"
-            style={{
-              background: `linear-gradient(135deg, ${trainerTheme.from}, ${trainerTheme.to})`,
-            }}
-          />
-        )}
-        {isOwnerTrainer && (
-          <div className="absolute right-3 top-3 z-10">
-            <button
-              id="tour-gallery-button"
-              onClick={() => setGalleryManagerOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-black/55 px-3 text-[11.5px] font-extrabold text-white hover:bg-black/75"
-            >
-              <Camera className="h-3.5 w-3.5" /> 대표 사진 관리
-            </button>
-          </div>
-        )}
-        <div className="px-5 sm:px-6 -mt-10 pb-5">
-          <div className="flex items-start sm:items-end gap-4 flex-wrap">
-            <div className="relative shrink-0">
-              {trainerRecord?.avatar_url ? (
-                <img
-                  src={trainerRecord.avatar_url}
-                  alt=""
-                  className="h-20 w-20 rounded-2xl object-cover ring-4 ring-white shadow-sm"
-                />
-              ) : (
-                <div className="h-20 w-20 rounded-2xl bg-surface-muted ring-4 ring-white grid place-items-center text-[28px] font-black text-ink shadow-sm">
-                  {displayTrainerInitial}
-                </div>
-              )}
-              {trainerRank && (
-                <TrainerRankBadge rank={trainerRank} />
-              )}
-              <VerifiedBadge />
-            </div>
-            <a
-              href={displayInstagramUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="인스타그램"
-              className="ml-auto mt-10 sm:mt-0 h-9 w-9 rounded-full text-white grid place-items-center hover:brightness-110 self-start sm:self-end order-2 sm:order-3 shadow-sm"
-              style={{
-                background:
-                  "radial-gradient(circle at 30% 110%, #FED373 0%, #F15245 35%, #D92E7F 60%, #9B36B7 85%, #515ECF 100%)",
-              }}
-            >
-              <Instagram className="h-4 w-4" />
-            </a>
-            <div className="w-full sm:flex-1 sm:min-w-0 sm:pb-1.5 flex items-baseline gap-3 flex-wrap order-3 sm:order-2">
-              <h1 className="text-[20px] sm:text-[22px] font-black text-ink leading-tight">
-                {displayTrainerName} 트레이너
-              </h1>
-              {gymNaverMapUrl ? (
-                <a
-                  href={gymNaverMapUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[12px] font-bold text-ink-soft underline underline-offset-2 truncate hover:text-primary"
-                >
-                  {displayTrainerGym}
-                </a>
-              ) : (
-                <p className="text-[12px] font-bold text-ink-soft truncate">{displayTrainerGym}</p>
-              )}
-            </div>
-          </div>
-          <p className="mt-4 text-[13.5px] text-ink-soft leading-relaxed">
-            안녕하세요, 8년차 퍼스널 트레이너 {displayTrainerName}입니다.{" "}
-            {displayTrainerIntro ? `${displayTrainerIntro} ` : ""}단기간의 결과보다는{" "}
-            <b className="text-ink">평생 가져갈 운동 습관</b>을 만드는 데 집중합니다. 체형 분석 →
-            약점 보완 → 점진적 과부하의 3단계 프로세스로, 부상 없이 꾸준히 변화하는 몸을
-            만들어드려요.
-          </p>
-          <p className="mt-2 text-[13.5px] text-ink-soft leading-relaxed">
-            지금까지 <b className="text-ink">320명+</b> 회원님의 다이어트, 체형교정, 근비대 목표를
-            함께 달성했습니다. 첫 수업 전 1:1 상담에서 운동 경험과 목표를 충분히 이야기 나눈 뒤 맞춤
-            플랜을 설계해드리니 편하게 문의 주세요.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {displayTrainerSpecs.map((spec, index) => (
-              <span
-                key={spec}
-                className={`inline-flex items-center gap-1 px-2.5 h-6 rounded-full text-[11px] font-bold ${index === 0 ? "bg-primary/10 text-primary" : "bg-muted text-ink"}`}
-              >
-                <Award className="h-3 w-3" /> {spec}
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Announcement */}
-      <section
-        className={`mt-3 rounded-2xl border-2 p-4 sm:p-5 flex gap-3 ${announcement ? "border-primary bg-primary/[0.06]" : "border-border-strong bg-white"}`}
-      >
-        <div
-          className={`h-9 w-9 rounded-full grid place-items-center shrink-0 ${announcement ? "bg-primary text-white" : "bg-surface-muted text-ink-soft"}`}
-        >
-          <Megaphone className="h-4 w-4" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p
-              className={`text-[13px] font-extrabold ${announcement ? "text-primary" : "text-ink-soft"}`}
-            >
-              트레이너 공지
-            </p>
-            {isOwnerTrainer && (
-              <button
-                id="tour-announcement-button"
-                onClick={() => {
-                  setAnnDraft(announcement);
-                  setAnnOpen(true);
-                }}
-                className="h-7 px-3 rounded-full bg-ink text-white text-[11px] font-extrabold inline-flex items-center gap-1 hover:brightness-110"
-              >
-                <Megaphone className="h-3 w-3" /> 공지 등록 / 수정
-              </button>
-            )}
-          </div>
-          {announcement ? (
-            <p className="mt-1.5 text-[18px] sm:text-[21px] font-extrabold text-ink leading-snug whitespace-pre-wrap break-keep [overflow-wrap:anywhere]">
-              {announcement}
-            </p>
-          ) : (
-            <p className="mt-0.5 text-[13.5px] text-ink-soft">(아직 등록된 공지가 없어요)</p>
-          )}
-        </div>
-      </section>
+      <TrainerIntroSection
+        name={displayTrainerName}
+        gym={trainerRecord.gym}
+        gymMapUrl={gymNaverMapUrl}
+        avatarUrl={trainerRecord.avatar_url ?? null}
+        instagramUrl={trainerRecord.instagram_url ?? null}
+        intro={trainerRecord.intro}
+        specs={trainerRecord.specs ?? []}
+        photos={galleryPhotos}
+        theme={trainerTheme}
+        rank={trainerRank}
+        announcement={announcement}
+        isOwner={isOwnerTrainer}
+        onEditPage={() => setPageEditOpen(true)}
+        onEditPhotos={() => setGalleryManagerOpen(true)}
+        onEditAnnouncement={() => {
+          setAnnDraft(announcement);
+          setAnnOpen(true);
+        }}
+      />
 
       {/* Gated booking area: blurred + locked until phone matches trainer's roster */}
-      <div className="relative">
+      <div className="relative mt-16 sm:mt-20 sm:px-8">
         <div
           className={showGateOverlay ? "pointer-events-none select-none blur-sm opacity-60" : ""}
           aria-hidden={showGateOverlay}
         >
           {/* Header */}
-          <div id="tour-booking-preview" className="mt-6 flex items-start justify-between gap-3 flex-wrap">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
-                학생 예약 · 다음 주
+          <div
+            id="tour-booking-preview"
+            className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5"
+          >
+            <div className="min-w-0">
+              <p className="text-[16px] font-bold tabular-nums text-pink-700">
+                {weekName && `${weekName} · `}
+                {weekRangeLabel}
               </p>
-              <h2 className="mt-1.5 text-[24px] sm:text-[28px] font-black text-ink leading-[1.15] tracking-tight">
-                가능한 시간을
-                <br />
-                원하는 만큼 골라주세요
+              <h2 className="mt-2 text-[30px] font-black leading-[1.2] tracking-[-0.04em] text-ink break-keep sm:text-[38px]">
+                가능한 시간을 모두 골라주세요
               </h2>
-              <p className="mt-2 text-[13.5px] text-ink-soft leading-relaxed">
-                색이 진할수록 다른 학생들이 많이 선택한 시간이에요. 트레이너님이 모두 모아 가장 잘
-                맞는 시간으로 확정해 드려요.
-              </p>
-              {!isOwnerTrainer && (
-                <p className="mt-2 text-[13.5px] font-bold text-ink leading-relaxed">
-                  {isOt
+              <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.7] text-ink/65 break-keep">
+                {isOwnerTrainer
+                  ? "색이 진할수록 많은 회원이 고른 시간이에요."
+                  : isOt
                     ? "PT 일정이 잡히고 남은 시간이에요. OT는 20분이면 충분해요."
                     : "시간을 누르면 10분 단위로 조정할 수 있어요. PT는 50분이고, 정각에 시작하지 않을 수 있어요."}
-                </p>
-              )}
+              </p>
             </div>
             {isOwnerTrainer ? (
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => {
                     setHoursDraft({ start: bookingStartHour, end: bookingEndHour });
                     setHoursOpen(true);
                   }}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-extrabold text-white shadow-sm hover:brightness-110"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-surface-muted/70 px-4 text-[14px] font-bold text-ink hover:bg-surface-muted"
                 >
-                  <Clock3 className="h-4 w-4 text-primary" /> 첫/마지막 시간 설정
+                  <Clock3 className="h-4 w-4" /> 운영 시간
                 </button>
                 <button
-                  onClick={() => (hasDefaultClosedAccess ? setDefaultClosedOpen(true) : setUpgradePromptOpen(true))}
-                  className={`relative inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-extrabold shadow-sm ${
-                    hasDefaultClosedAccess
-                      ? "bg-primary text-white hover:brightness-110"
-                      : "border-2 border-dashed border-border-strong bg-surface-muted text-muted-foreground opacity-80 hover:opacity-100"
-                  }`}
+                  onClick={() =>
+                    hasDefaultClosedAccess ? setDefaultClosedOpen(true) : setUpgradePromptOpen(true)
+                  }
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-surface-muted/70 px-4 text-[14px] font-bold text-ink hover:bg-surface-muted"
                 >
                   {hasDefaultClosedAccess ? (
                     <CalendarOff className="h-4 w-4" />
                   ) : (
                     <Lock className="h-4 w-4" />
                   )}
-                  특정 시간 고정 닫기
+                  매주 닫을 시간
                   {!hasDefaultClosedAccess && (
-                    <span className="ml-0.5 inline-flex h-5 items-center gap-0.5 rounded-full bg-amber-100 px-1.5 text-[10px] font-black text-amber-700">
-                      <Crown className="h-3 w-3" /> Basic+
-                    </span>
+                    <span className="text-[12px] font-extrabold text-amber-700">Basic</span>
                   )}
                 </button>
               </div>
             ) : submitted ? (
-              <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[oklch(0.95_0.05_160)] text-[oklch(0.40_0.12_160)] text-[12px] font-extrabold">
-                <Check className="h-3.5 w-3.5" /> {hasConfirmed ? "시간 확정됨" : "제출 완료 · 상시 수정 가능"}
-              </span>
-            ) : selectedList.length > 0 && !unavailable ? (
-              <span className="inline-flex items-center h-7 px-3 rounded-full bg-ink text-white text-[12px] font-bold tabular-nums">
-                {selectedList.length}개 선택됨
+              <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-50 px-4 text-[14px] font-bold text-emerald-700">
+                <Check className="h-4 w-4" /> {hasConfirmed ? "시간 확정됨" : "제출 완료"}
               </span>
             ) : null}
           </div>
 
-          {/* Point reward banner */}
-          <div className="mt-4 rounded-2xl border-2 border-border-strong bg-white p-4 flex items-start gap-3">
-            <div className="h-9 w-9 rounded-xl bg-[oklch(0.95_0.08_75)] border border-[oklch(0.80_0.12_75)] grid place-items-center shrink-0">
-              <Coffee className="h-4.5 w-4.5 text-[oklch(0.50_0.15_55)]" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <p className="text-[13px] font-extrabold text-ink">
-                  <span className="text-ink-soft">픽짐피티 포인트</span> · 이번 주 {weekPoints}/10P
-                  적립
-                </p>
-                {weekPoints >= 10 && (
-                  <span className="text-[10px] font-bold text-ink-soft">이번 주 최대치 도달</span>
-                )}
-              </div>
-              <p className="mt-0.5 text-[12px] text-ink-soft leading-relaxed">
-                <b className="text-ink">아무도 선택 안 한 시간</b>을 고르거나{" "}
-                <b className="text-ink">5시간 이상</b>을 선택하면 +10P. 모아서 커피 한 잔 ☕
+          {/* Point reward */}
+          <div className="mt-8 flex items-center gap-4 rounded-[24px] bg-amber-50 px-5 py-5 sm:px-6">
+            <Coffee className="h-7 w-7 shrink-0 text-amber-700" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[16px] font-bold leading-[1.5] text-ink break-keep">
+                아무도 안 고른 시간을 고르거나, 5시간 이상 고르면 10P
               </p>
-              {!submitted && (hasEmpty || fivePlus) && weekPoints < 10 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {hasEmpty && (
-                    <span className="inline-flex items-center gap-1 px-2 h-6 rounded-full bg-surface-muted text-ink text-[11px] font-extrabold ring-1 ring-border">
-                      <Sparkles className="h-3 w-3" /> 비어있는 시간 +10P 가능
-                    </span>
-                  )}
-                  {fivePlus && (
-                    <span className="inline-flex items-center gap-1 px-2 h-6 rounded-full bg-surface-muted text-ink text-[11px] font-extrabold ring-1 ring-border">
-                      <Sparkles className="h-3 w-3" /> 5시간 이상 +10P 가능
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Week label */}
-          <div className="mt-4 rounded-2xl bg-surface-muted border border-border px-5 py-4 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-ink-soft uppercase tracking-wider">
-                {"\uc870\uc728 \uc8fc\ucc28"}
-              </p>
-              <p className="mt-0.5 whitespace-nowrap">
-                <span className="text-[18px] font-black text-ink">{"\ub2e4\uc74c \uc8fc"}</span>
-                <span className="ml-1.5 text-[13px] font-medium text-ink-soft">
-                  {"\u00b7"} {weekRangeLabel}
-                </span>
+              <p className="mt-0.5 text-[14px] text-ink/65">
+                {!submitted && !unavailable && (hasEmpty || fivePlus) && weekPoints < 10
+                  ? "지금 제출하면 10P를 받아요."
+                  : "일주일에 한 번 받을 수 있어요."}
               </p>
             </div>
-          </div>
-
-          {/* Heatmap legend */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[11px] text-ink-soft">
-              <span>적게 선택</span>
-              <span className="h-3 w-5 rounded-sm border border-border heat-0" />
-              <span className="h-3 w-5 rounded-sm heat-1" />
-              <span className="h-3 w-5 rounded-sm heat-2" />
-              <span className="h-3 w-5 rounded-sm heat-3" />
-              <span className="h-3 w-5 rounded-sm heat-4" />
-              <span>많이 선택</span>
-            </div>
-            <div className="flex items-center gap-3 text-[11px] text-ink-soft">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-5 rounded-sm bg-primary" /> 내 선택
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Lock className="h-3 w-3" /> 닫힘
-              </span>
-              {isOt && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-3 w-3 rounded-sm bg-muted-foreground/30" /> 예약됨
-                </span>
-              )}
-            </div>
+            {!isOwnerTrainer && (
+              <p className="shrink-0 text-[22px] font-black tabular-nums text-amber-800">
+                {weekPoints}
+                <span className="text-[14px] font-bold"> / 10P</span>
+              </p>
+            )}
           </div>
 
           {/* Unified responsive timetable — 7 days × hours, larger touch cells on mobile */}
-          <div className={`pb-48 -mx-5 sm:mx-0 ${unavailable ? "opacity-40 pointer-events-none" : ""}`}>
-            <div className="mt-4 overflow-hidden rounded-none border-y border-x-0 border-border sm:rounded-2xl sm:border-x">
-              <div className="grid grid-cols-[32px_repeat(7,minmax(0,1fr))] bg-surface-muted border-b border-border sm:grid-cols-[44px_repeat(7,1fr)]">
-                <div className="p-1.5 sm:p-2 text-[10px] text-muted-foreground font-bold text-center">
-                  시간
-                </div>
+          <div className={`pb-40 ${unavailable ? "pointer-events-none opacity-40" : ""}`}>
+            <div className="-mx-3 mt-10 sm:mx-0">
+              <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 pb-3 sm:grid-cols-[44px_repeat(7,1fr)] sm:gap-1.5">
+                <div />
                 {DAYS.map((d, i) => (
-                  <div key={d} className="p-2 text-center text-[13px] sm:text-[13px] leading-tight">
-                    <p className={`font-extrabold ${dayHeaderColor(i)}`}>{d}</p>
+                  <div key={d} className="text-center leading-tight">
+                    <p className={`text-[13px] font-semibold ${dayHeaderColor(i) || "text-ink/60"}`}>
+                      {d}
+                    </p>
                     <p
-                      className={`text-[9px] font-bold opacity-70 tabular-nums ${dayHeaderColor(i) || "text-ink-soft"}`}
+                      className={`mt-1 text-[18px] font-extrabold tabular-nums sm:text-[20px] ${dayHeaderColor(i) || "text-ink"}`}
                     >
-                      {weekDates[i].getMonth() + 1}/{weekDates[i].getDate()}
+                      {weekDates[i].getDate()}
                     </p>
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-[32px_repeat(7,minmax(0,1fr))] sm:grid-cols-[44px_repeat(7,1fr)]">
+              <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 sm:grid-cols-[44px_repeat(7,1fr)] sm:gap-1.5">
                 {visibleHours.map((h) => (
                   <React.Fragment key={h}>
-                    <div className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums">
-                      {String(h).padStart(2, "0")}
+                    <div className="flex items-center justify-center text-[13px] font-semibold tabular-nums text-ink/60">
+                      {h}
+                      <span className="sr-only sm:not-sr-only">시</span>
                     </div>
                     {DAYS.map((d, dayIndex) => {
                       const key = `${d}-${h}`;
@@ -1565,13 +1314,18 @@ function Booking() {
                           }
                           aria-pressed={isMine}
                           onClick={() => toggle(key)}
-                          className={`relative h-12 sm:h-10 border-b border-l border-border transition group
-                        ${closed ? "bg-muted text-muted-foreground/60 cursor-not-allowed" : `heat-${lvl} ${submitted ? "cursor-not-allowed opacity-80" : "active:scale-[0.97] hover:ring-2 hover:ring-ink/40 hover:ring-inset"}`}
-                        ${!closed && isMine ? "ring-2 ring-ink ring-inset z-10" : ""}
-                      `}
+                          className={`relative h-12 overflow-hidden rounded-[10px] transition sm:h-11 sm:rounded-[12px] ${
+                            closed
+                              ? "cursor-not-allowed"
+                              : `${lvl === 0 ? "bg-[#f4f4f6]" : `heat-${lvl}`} ${
+                                  submitted
+                                    ? "cursor-not-allowed"
+                                    : "hover:ring-2 hover:ring-inset hover:ring-primary/50 active:scale-95"
+                                }`
+                          } ${activeHour === key && !submitted ? "ring-2 ring-ink ring-offset-2" : ""}`}
                         >
                           {showCells && (
-                            <span className="absolute inset-0.5 flex" aria-hidden>
+                            <span className="absolute inset-0 flex" aria-hidden>
                               {HOUR_CELLS.map((minute) => (
                                 <span
                                   key={minute}
@@ -1580,16 +1334,19 @@ function Booking() {
                                       ? "bg-primary"
                                       : free.includes(minute)
                                         ? ""
-                                        : "bg-muted-foreground/30"
+                                        : "bg-ink/20"
                                   }`}
                                 />
                               ))}
                             </span>
                           )}
                           {closed ? (
-                            <Lock className="absolute inset-0 m-auto h-3 w-3 text-muted-foreground/60" />
+                            <span className="absolute inset-0 m-auto h-0.5 w-2.5 rounded-full bg-ink/15" />
                           ) : wholeHour ? (
-                            <Check className="absolute inset-0 m-auto h-4 w-4 text-white" />
+                            <Check
+                              className="absolute inset-0 m-auto h-5 w-5 text-white"
+                              strokeWidth={3}
+                            />
                           ) : null}
                         </button>
                       );
@@ -1598,30 +1355,57 @@ function Booking() {
                 ))}
               </div>
             </div>
-            <p className="mt-2 text-center text-[11px] text-ink-soft sm:hidden">
-              셀을 탭하면 한 시간이 선택되고, 아래에서 10분씩 조정할 수 있어요.
-            </p>
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-[14px] text-ink/65">
+              <span className="inline-flex items-center gap-2">
+                비어 있음
+                <span className="flex gap-1" aria-hidden>
+                  <span className="h-4 w-4 rounded-[5px] bg-[#f4f4f6]" />
+                  <span className="heat-1 h-4 w-4 rounded-[5px]" />
+                  <span className="heat-2 h-4 w-4 rounded-[5px]" />
+                  <span className="heat-3 h-4 w-4 rounded-[5px]" />
+                  <span className="heat-4 h-4 w-4 rounded-[5px]" />
+                </span>
+                많이 고름
+              </span>
+              {!isOwnerTrainer && (
+                <span className="inline-flex items-center gap-2">
+                  <span className="grid h-4 w-4 place-items-center rounded-[5px] bg-primary">
+                    <Check className="h-3 w-3 text-white" strokeWidth={4} />
+                  </span>
+                  내 선택
+                </span>
+              )}
+              <span className="inline-flex items-center gap-2">
+                <span className="h-0.5 w-2.5 rounded-full bg-ink/25" /> 닫힌 시간
+              </span>
+              {isOt && (
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-4 w-4 rounded-[5px] bg-ink/20" /> 예약됨
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Match gate overlay */}
         {showGateOverlay && (
           <div className="absolute inset-0 z-20 flex items-start justify-center pt-12">
-            <div className="rounded-3xl bg-white shadow-pop border border-border p-6 sm:p-8 max-w-md w-[min(92%,420px)] text-center">
+            <div className="w-[min(94%,440px)] rounded-[32px] bg-white p-8 text-center shadow-[0_24px_70px_rgba(20,10,20,0.16)] sm:p-10">
               <div className="mx-auto h-14 w-14 rounded-2xl bg-primary/10 grid place-items-center mb-4">
                 <Lock className="h-6 w-6 text-primary" />
               </div>
               {gateState === "registered" && !bookingSchedule ? (
                 <>
-                  <h3 className="text-[18px] sm:text-[20px] font-black text-ink leading-tight">
+                  <h3 className="text-[24px] font-black leading-[1.35] tracking-[-0.03em] text-ink break-keep">
                     아직 열린 조율 주차가 아니에요
                   </h3>
-                  <p className="mt-3 text-[12.5px] text-ink-soft leading-relaxed">
+                  <p className="mt-3 text-[16px] text-ink/65 break-keep leading-relaxed">
                     {weekRangeLabel} 주차는 {displayTrainerName} 트레이너가 아직 시간 선택 요청을 보내지 않았어요.
                     받은 링크의 주차를 다시 확인해 주세요.
                   </p>
                   {matchError && (
-                    <p className="mt-3 rounded-2xl bg-surface-muted px-4 py-3 text-[12px] font-semibold leading-relaxed text-ink-soft">
+                    <p className="mt-3 rounded-2xl bg-surface-muted px-4 py-3 text-[14px] leading-relaxed text-ink/65">
                       {matchError}
                     </p>
                   )}
@@ -1629,73 +1413,77 @@ function Booking() {
                     <button
                       type="button"
                       onClick={() => navigate({ to: "/profile" })}
-                      className="h-11 rounded-2xl border border-border bg-white text-[13px] font-extrabold text-ink hover:bg-muted"
+                      className="h-12 rounded-2xl bg-surface-muted/70 text-[15px] font-bold text-ink hover:bg-surface-muted"
                     >
                       내 정보로 가기
                     </button>
+                    {displayInstagramUrl && (
                     <a
                       href={displayInstagramUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-primary text-[13px] font-extrabold text-white shadow-pop hover:brightness-110"
+                      className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-[15px] font-bold text-white hover:brightness-110"
                     >
                       <Instagram className="h-4 w-4" /> 트레이너에게 문의
                     </a>
+                    )}
                   </div>
                 </>
               ) : gateState === "notRegistered" ? (
                 <>
-                  <h3 className="text-[18px] sm:text-[20px] font-black text-ink leading-tight">
+                  <h3 className="text-[24px] font-black leading-[1.35] tracking-[-0.03em] text-ink break-keep">
                     회원님은 {displayTrainerName} 트레이너님의
                     <br />
-                    등록 학생이 아니세요 ㅠㅠ
+                    등록 회원이 아니에요
                   </h3>
-                  <p className="mt-3 text-[12.5px] text-ink-soft leading-relaxed">
+                  <p className="mt-3 text-[16px] text-ink/65 break-keep leading-relaxed">
                     {displayTrainerName} 트레이너님께 PT를 받고 싶으시다면
                     <br />
-                    아래 인스타그램으로 편하게 연락해보세요!
+                    {displayInstagramUrl ? "아래 인스타그램으로 편하게 연락해보세요!" : "센터로 문의해 주세요."}
                   </p>
+                  {displayInstagramUrl && (
                   <a
                     href={displayInstagramUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-4 h-11 w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-primary text-white text-[13px] font-extrabold shadow-pop hover:brightness-110"
+                    className="mt-4 h-12 w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-primary text-white text-[15px] font-bold hover:brightness-110"
                   >
                     <Instagram className="h-4 w-4" /> 트레이너님께 문의하기
                   </a>
+                  )}
                   <a
                     href="mailto:support@pickgympt.kr"
-                    className="mt-6 block text-[10.5px] text-ink-soft underline hover:text-ink"
+                    className="mt-6 block text-[13px] text-ink/65 underline hover:text-ink"
                   >
-                    저는 {displayTrainerName} 트레이너님의 학생이 맞는데 시간 선택이 안돼요
+                    저는 {displayTrainerName} 트레이너님의 회원인데 시간 선택이 안 돼요
                   </a>
                 </>
               ) : gateState === "loggedOut" ? (
                 <>
-                  <h3 className="text-[20px] sm:text-[22px] font-black text-ink leading-tight">
+                  <h3 className="text-[24px] font-black leading-[1.35] tracking-[-0.03em] text-ink break-keep">
                     {displayTrainerName} 트레이너님의
                     <br />
-                    학생이신가요?
+                    회원이신가요?
                   </h3>
-                  <p className="mt-2 text-[12.5px] text-ink-soft">
+                  <p className="mt-2 text-[16px] text-ink/65 break-keep">
                     맞다면 로그인하고 시간을 선택해주세요.
                   </p>
                   <div className="mt-5 grid grid-cols-2 gap-2">
                     <button
                       onClick={handleNotStudent}
-                      className="h-12 rounded-2xl bg-white border border-border text-ink text-[13px] font-extrabold hover:bg-muted"
+                      className="h-12 rounded-2xl bg-surface-muted/70 text-ink text-[15px] font-bold hover:bg-surface-muted"
                     >
-                      엇 아니에요...
+                      아니에요
                     </button>
                     <button
                       onClick={() => navigate({ to: "/login" })}
-                      className="h-12 rounded-2xl bg-primary text-white text-[13px] font-extrabold shadow-pop hover:brightness-110 inline-flex items-center justify-center gap-1.5"
+                      className="h-12 rounded-2xl bg-primary text-white text-[15px] font-bold hover:brightness-110 inline-flex items-center justify-center gap-1.5"
                     >
-                      <Check className="h-4 w-4" /> 맞아요!
+                      네, 로그인할게요
                     </button>
                   </div>
                   {matchError && (
-                    <p className="mt-4 text-[12px] text-ink-soft leading-relaxed">{matchError}</p>
+                    <p className="mt-4 text-[14px] text-ink/65 leading-relaxed">{matchError}</p>
                   )}
                 </>
               ) : null}
@@ -1706,37 +1494,14 @@ function Booking() {
 
       <div className="h-32" aria-hidden="true" />
 
-      {/* Owner (trainer) preview bar — disables submission */}
-      {isOwnerTrainer && (
-        <div data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
-          <div className="rounded-2xl bg-ink text-white shadow-pink p-3 flex items-center gap-3">
-            <span className="h-10 w-10 rounded-xl bg-primary/20 text-primary grid place-items-center shrink-0">
-              <Lock className="h-5 w-5" />
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-extrabold leading-tight">👀 내 예약 페이지 미리보기</p>
-              <p className="mt-0.5 text-[11.5px] text-white/70 leading-snug">
-                트레이너 본인은 시간을 제출할 수 없어요. 학생이 보는 화면을 그대로 확인 중이에요.
-              </p>
-            </div>
-            <button
-              disabled
-              className="h-11 px-4 rounded-xl bg-white/10 text-white/40 text-[13px] font-bold inline-flex items-center gap-1 shrink-0 cursor-not-allowed"
-            >
-              제출 불가 <Lock className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Floating banner (student) */}
       {effectiveUnlocked &&
         !isOwnerTrainer &&
         (() => {
           const willEarn = !unavailable && !submitted && weekPoints < 10 && (hasEmpty || fivePlus);
           const earnMsg = hasEmpty
-            ? "🎉 축하해요! 아무도 선택 안 한 시간을 골라주셔서 10포인트를 선물받습니다!"
-            : "🎉 축하해요! 5시간 이상 선택하셔서 10포인트를 선물받습니다!";
+            ? "아무도 안 고른 시간이에요. 제출하면 10P!"
+            : "5시간 이상 골랐어요. 제출하면 10P!";
           return (
             <div
               data-bottom-floating={activeHour && !submitted && !unavailable ? "tall" : ""}
@@ -1744,17 +1509,17 @@ function Booking() {
             >
               {willEarn && (
                 <div className="absolute -top-9 left-1/2 -translate-x-1/2 z-10 w-[min(680px,calc(100vw-32px))]">
-                  <div className="rounded-full bg-emerald-500 text-white text-[12px] font-extrabold px-4 h-8 inline-flex items-center justify-center w-full shadow-pop whitespace-nowrap overflow-hidden">
+                  <div className="rounded-full bg-emerald-600 text-white text-[13px] font-extrabold px-4 h-8 inline-flex items-center justify-center w-full shadow-pop whitespace-nowrap overflow-hidden">
                     <span className="truncate">{earnMsg}</span>
                   </div>
                 </div>
               )}
               <div
-                className={`rounded-2xl bg-ink text-white shadow-pink p-3 transition ${willEarn ? "ring-2 ring-emerald-500" : ""}`}
+                className={`rounded-[24px] bg-ink text-white shadow-[0_16px_50px_rgba(0,0,0,0.28)] p-3 transition ${willEarn ? "ring-2 ring-emerald-600" : ""}`}
               >
                 {activeHour && !submitted && !unavailable && (
                   <div className="mb-2.5 flex items-center gap-2" role="group" aria-label="10분 단위 선택">
-                    <span className="shrink-0 text-[12.5px] font-extrabold tabular-nums">
+                    <span className="shrink-0 text-[14px] font-extrabold tabular-nums">
                       {pickLabel(activeHour, HOUR_CELLS)}
                     </span>
                     <div className="grid flex-1 grid-cols-6 gap-1">
@@ -1768,7 +1533,7 @@ function Booking() {
                             aria-label={`${minute}분부터 10분`}
                             disabled={!freeMinutes(activeHour).includes(minute)}
                             onClick={() => toggleMinute(activeHour, minute)}
-                            className={`h-10 rounded-lg text-[12px] font-extrabold tabular-nums transition disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/25 disabled:line-through ${on ? "bg-primary text-white" : "bg-white/15 text-white/70 hover:bg-white/25"}`}
+                            className={`h-10 rounded-lg text-[13px] font-extrabold tabular-nums transition disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/25 disabled:line-through ${on ? "bg-primary text-white" : "bg-white/15 text-white/70 hover:bg-white/25"}`}
                           >
                             :{String(minute).padStart(2, "0")}
                           </button>
@@ -1783,14 +1548,14 @@ function Booking() {
                 >
                   <button
                     onClick={onUnavailableClick}
-                    className={`h-11 px-3 rounded-xl text-[12px] font-bold inline-flex items-center gap-1 shrink-0 transition ${unavailable ? "bg-destructive text-white" : "bg-destructive/15 text-destructive hover:bg-destructive/25"}`}
+                    className={`h-12 px-3 rounded-2xl text-[13px] font-bold inline-flex items-center gap-1 shrink-0 transition ${unavailable ? "bg-destructive text-white" : "bg-white/10 text-white hover:bg-white/20"}`}
                   >
                     <Ban className="h-3.5 w-3.5" /> {unavailable ? "PT 불가 ON" : "PT 불가"}
                   </button>
 
                   <div className="flex-1 min-w-0">
                     {submitted ? (
-                      <p className="text-[12.5px] font-semibold text-white/90 inline-flex items-center gap-1.5">
+                      <p className="text-[14px] font-semibold text-white/90 inline-flex items-center gap-1.5">
                         <Check className="h-3.5 w-3.5 text-emerald-300" />
                         {unavailable
                           ? "‘이번 주 PT 불가’로 트레이너에게 전달됐어요"
@@ -1801,15 +1566,23 @@ function Booking() {
                         이번 주는 PT가 어려워요. 트레이너에게 자동으로 전달됩니다.
                       </p>
                     ) : selectedList.length === 0 ? (
-                      <p className="text-[12px] text-white/70">
-                        가능한 시간을 <b className="text-white">원하는 만큼</b> 골라주세요.
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById("tour-booking-preview")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                        }
+                        className="h-12 w-full text-left text-[14px] font-semibold leading-snug text-white/80 break-keep hover:text-white"
+                      >
+                        가능한 시간을 골라주세요
+                      </button>
                     ) : (
                       <div className="flex items-center gap-1.5 overflow-x-auto">
                         {selectedList.map((s) => (
                           <span
                             key={s}
-                            className="shrink-0 inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 rounded-full bg-white/15 text-white text-[12px] font-bold"
+                            className="shrink-0 inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 rounded-full bg-white/15 text-white text-[13px] font-bold"
                           >
                             <button type="button" onClick={() => setActiveHour(s)}>
                               {pickLabel(s, selected.get(s) ?? [])}
@@ -1837,19 +1610,11 @@ function Booking() {
                     else handleSubmit();
                   }}
                   disabled={submitting || (!submitted && !unavailable && selectedList.length === 0)}
-                  className="h-11 px-4 rounded-xl bg-primary text-white text-[13px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-40 hover:brightness-110"
+                  className="h-12 px-4 rounded-2xl bg-primary text-white text-[15px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-40 hover:brightness-110"
                 >
                   {submitted ? "수정 제출" : "제출"} <Check className="h-4 w-4" />
                 </button>
                 </div>
-              </div>
-              <div className="mt-1.5 flex items-center gap-1 text-[11px] text-ink-soft justify-center">
-                <Info className="h-3 w-3" />
-                <span>제출 시 로그인이 필요해요</span>
-                <span className="mx-1">·</span>
-                <Link to="/" className="font-semibold hover:text-primary">
-                  픽짐피티 소개
-                </Link>
               </div>
             </div>
           );
@@ -1862,7 +1627,7 @@ function Booking() {
             <DialogTitle className="flex items-center gap-2">
               <Megaphone className="h-5 w-5 text-primary" /> 트레이너 공지 등록
             </DialogTitle>
-            <DialogDescription className="text-[12.5px] text-ink-soft leading-relaxed">
+            <DialogDescription className="leading-relaxed">
               공지는 <b className="text-ink">한 개만 고정</b>돼요. 새 공지를 등록하면{" "}
               <b className="text-destructive">기존 공지는 사라지고 새 공지로 대체</b>됩니다.
             </DialogDescription>
@@ -1872,12 +1637,12 @@ function Booking() {
             onChange={(e) => setAnnDraft(e.target.value)}
             rows={5}
             placeholder="예) 이번 주 토요일은 휴무입니다. 평일 저녁 시간대를 추가로 열어두었어요."
-            className="w-full px-3 py-2.5 rounded-xl bg-surface-muted border border-border focus:bg-white focus:border-ink outline-none text-[13.5px] text-ink leading-relaxed resize-none"
+            className="w-full px-3 py-2.5 rounded-xl bg-surface-muted/70 outline-none focus:bg-white focus:ring-2 focus:ring-primary text-[16px] text-ink leading-relaxed resize-none"
           />
           <DialogFooter>
             <button
               onClick={() => setAnnOpen(false)}
-              className="h-10 px-4 rounded-xl bg-white border border-border-strong text-ink text-[12.5px] font-bold"
+              className="h-10 px-4 rounded-xl bg-surface-muted/70 text-ink text-[12.5px] font-bold"
             >
               취소
             </button>
@@ -1947,7 +1712,7 @@ function Booking() {
           <DialogFooter>
             <button
               onClick={() => setConfirmUnavail(false)}
-              className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+              className="h-10 px-4 rounded-full bg-surface-muted/70 text-[12px] font-bold"
             >
               취소
             </button>
@@ -1989,7 +1754,7 @@ function Booking() {
               {selectedList.map((s) => (
                 <span
                   key={s}
-                  className="inline-flex items-center h-7 px-2.5 rounded-full bg-surface-muted border border-border text-ink text-[12px] font-bold"
+                  className="inline-flex items-center h-7 px-2.5 rounded-full bg-surface-muted/70 text-ink text-[12px] font-bold"
                 >
                   {pickLabel(s, selected.get(s) ?? [])}
                 </span>
@@ -1999,7 +1764,7 @@ function Booking() {
           <DialogFooter>
             <button
               onClick={() => setEditConfirm(false)}
-              className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+              className="h-10 px-4 rounded-full bg-surface-muted/70 text-[12px] font-bold"
             >
               취소
             </button>
@@ -2020,13 +1785,45 @@ function Booking() {
         </DialogContent>
       </Dialog>
 
+      {/* Photo, introduction and certificates */}
+      {isOwnerTrainer && (
+        <Dialog open={pageEditOpen} onOpenChange={setPageEditOpen}>
+          <DialogContent
+            className="max-w-[640px]"
+            // A stray click outside must not throw away a half-written introduction.
+            onInteractOutside={(event) => event.preventDefault()}
+          >
+            <DialogHeader>
+              <DialogTitle>내 소개 수정</DialogTitle>
+              <DialogDescription>저장하면 회원이 보는 화면에 바로 나와요.</DialogDescription>
+            </DialogHeader>
+            <TrainerPageForm
+              userId={trainerRecord.user_id}
+              initial={{
+                avatar_url: trainerRecord.avatar_url ?? null,
+                intro: trainerRecord.intro,
+                specs: trainerRecord.specs ?? [],
+              }}
+              submitLabel="저장"
+              onSaved={(values) => {
+                setTrainerRecord((prev) => (prev ? { ...prev, ...values } : prev));
+                setPageEditOpen(false);
+                setToast({ title: "내 소개를 저장했어요" });
+                setTimeout(() => setToast(null), 2400);
+              }}
+              secondary={{ label: "취소", onClick: () => setPageEditOpen(false) }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+
       <Dialog open={galleryManagerOpen} onOpenChange={setGalleryManagerOpen}>
         <DialogContent className="max-w-[560px]">
           <DialogHeader>
             <DialogTitle>대표 사진 관리</DialogTitle>
             <DialogDescription className="leading-relaxed">
-              예약 페이지 상단에 보여지는 사진이에요. PC에서는 여러 장, 모바일에서는 첫 사진만
-              보여요. (최대 {MAX_GALLERY_PHOTOS}장)
+              예약 페이지 상단에 보여지는 사진이에요. 휴대폰에서는 옆으로 넘겨서
+              봐요. (최대 {MAX_GALLERY_PHOTOS}장)
             </DialogDescription>
           </DialogHeader>
           <input
@@ -2043,7 +1840,7 @@ function Booking() {
           {galleryPhotos.length > 0 && (
             <div className="grid grid-cols-3 gap-2">
               {galleryPhotos.map((url) => (
-                <div key={url} className="group relative aspect-square overflow-hidden rounded-xl border border-border">
+                <div key={url} className="group relative aspect-square overflow-hidden rounded-2xl">
                   <img src={url} alt="" className="h-full w-full object-cover" />
                   <button
                     onClick={() => removeGalleryPhoto(url)}
@@ -2059,7 +1856,7 @@ function Booking() {
           <DialogFooter>
             <button
               onClick={() => setGalleryManagerOpen(false)}
-              className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+              className="h-10 px-4 rounded-full bg-surface-muted/70 text-[12px] font-bold"
             >
               닫기
             </button>
@@ -2074,24 +1871,24 @@ function Booking() {
         </DialogContent>
       </Dialog>
 
-      {/* 첫/마지막 시간 설정 — available to every plan */}
+      {/* 운영 시간 — available to every plan */}
       <Dialog open={hoursOpen} onOpenChange={setHoursOpen}>
         <DialogContent className="max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>첫/마지막 시간 설정</DialogTitle>
+            <DialogTitle>운영 시간</DialogTitle>
             <DialogDescription>
               설정한 시간 바깥은 시간표에 보이지 않아요. 새로 보내는 요청부터 적용돼요.
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">
+              <span className="text-[14px] font-bold text-ink/65">
                 시작 시간
               </span>
               <select
                 value={hoursDraft.start}
                 onChange={(e) => setHoursDraft((p) => ({ ...p, start: Number(e.target.value) }))}
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface-muted px-3 text-[14px] font-bold text-ink outline-none focus:border-ink focus:bg-white"
+                className="mt-1.5 h-11 w-full rounded-xl bg-surface-muted/70 px-3 text-[16px] font-bold text-ink outline-none focus:bg-white focus:ring-2 focus:ring-primary"
               >
                 {HOURS.map((h) => (
                   <option key={h} value={h}>
@@ -2101,13 +1898,13 @@ function Booking() {
               </select>
             </label>
             <label className="block">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">
+              <span className="text-[14px] font-bold text-ink/65">
                 마지막 시간
               </span>
               <select
                 value={hoursDraft.end}
                 onChange={(e) => setHoursDraft((p) => ({ ...p, end: Number(e.target.value) }))}
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface-muted px-3 text-[14px] font-bold text-ink outline-none focus:border-ink focus:bg-white"
+                className="mt-1.5 h-11 w-full rounded-xl bg-surface-muted/70 px-3 text-[16px] font-bold text-ink outline-none focus:bg-white focus:ring-2 focus:ring-primary"
               >
                 {[...HOURS, 24].map((h) => (
                   <option key={h} value={h}>
@@ -2120,7 +1917,7 @@ function Booking() {
           <DialogFooter>
             <button
               onClick={() => setHoursOpen(false)}
-              className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+              className="h-10 px-4 rounded-full bg-surface-muted/70 text-[12px] font-bold"
             >
               취소
             </button>
@@ -2144,14 +1941,14 @@ function Booking() {
             </div>
             <DialogTitle className="text-center">Basic 요금제부터 사용할 수 있어요</DialogTitle>
             <DialogDescription>
-              특정 시간 고정 닫기를 설정하면 매주 시간 요청을 보낼 때마다 똑같은 시간을 다시 막을 필요가
+              매주 닫을 시간를 설정하면 매주 시간 요청을 보낼 때마다 똑같은 시간을 다시 막을 필요가
               없어져요. Basic 요금제 이상에서 사용할 수 있어요.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <button
               onClick={() => setUpgradePromptOpen(false)}
-              className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+              className="h-10 px-4 rounded-full bg-surface-muted/70 text-[12px] font-bold"
             >
               닫기
             </button>
@@ -2166,7 +1963,7 @@ function Booking() {
         </DialogContent>
       </Dialog>
 
-      {/* 특정 시간 고정 닫기 — Basic plan and above, styled like the trainer's
+      {/* 매주 닫을 시간 — Basic plan and above, styled like the trainer's
           manual schedule-adjustment panel on /schedule. */}
       <Sheet open={defaultClosedOpen} onOpenChange={setDefaultClosedOpen}>
         <SheetContent side="right" className="w-[88vw] sm:!max-w-[50vw] overflow-y-auto">
@@ -2174,15 +1971,15 @@ function Booking() {
             <span className="inline-flex w-fit chip bg-primary/10 text-primary">
               <CalendarOff className="h-3 w-3" /> 고정 닫기
             </span>
-            <SheetTitle className="text-[20px] font-black leading-tight">특정 시간 고정 닫기</SheetTitle>
+            <SheetTitle className="text-[20px] font-black leading-tight">매주 닫을 시간</SheetTitle>
             <SheetDescription>
               매주 자동으로 닫혀있을 시간을 골라주세요. 학생들에게 새로 시간 선택 요청을 보낼 때마다 이
               시간들은 따로 막지 않아도 돼요.
             </SheetDescription>
           </SheetHeader>
 
-          <div className="mt-5 rounded-xl border border-border overflow-hidden">
-            <div className="grid grid-cols-[40px_repeat(7,1fr)] bg-surface-muted border-b border-border">
+          <div className="mt-6">
+            <div className="grid grid-cols-[40px_repeat(7,1fr)] gap-1 pb-2">
               <div className="p-1.5 text-[10px] text-muted-foreground font-bold text-center">시간</div>
               {DAYS.map((d) => (
                 <div key={d} className="p-1.5 text-center text-[12px] font-bold text-ink">
@@ -2190,10 +1987,10 @@ function Booking() {
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-[40px_repeat(7,1fr)] max-h-[480px] overflow-y-auto">
+            <div className="grid grid-cols-[40px_repeat(7,1fr)] gap-1">
               {visibleHours.map((h) => (
                 <React.Fragment key={h}>
-                  <div className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums">
+                  <div className="grid place-items-center text-[13px] font-semibold text-ink/60 tabular-nums">
                     {String(h).padStart(2, "0")}
                   </div>
                   {DAYS.map((_, dayIndex) => {
@@ -2204,10 +2001,10 @@ function Booking() {
                         key={key}
                         disabled={defaultClosedSaving}
                         onClick={() => toggleDefaultClosedSlot(dayIndex, h)}
-                        className={`relative h-10 border-b border-l border-border transition ${
+                        className={`relative h-11 rounded-[10px] transition ${
                           isClosed
                             ? "bg-destructive/15 hover:bg-destructive/25"
-                            : "hover:ring-2 hover:ring-ink/30 hover:ring-inset"
+                            : "bg-[#f4f4f6] hover:ring-2 hover:ring-inset hover:ring-primary/50"
                         }`}
                       >
                         {isClosed && (
@@ -2220,7 +2017,7 @@ function Booking() {
               ))}
             </div>
           </div>
-          <p className="mt-3 text-[12px] text-ink-soft leading-relaxed">
+          <p className="mt-4 text-[14px] leading-relaxed text-ink/65">
             칸을 눌러 매주 고정으로 닫을 시간을 추가하거나 해제할 수 있어요. 빨간 칸이 닫힌 시간이에요.
           </p>
         </SheetContent>

@@ -105,6 +105,14 @@ another agent's changes just because they are uncommitted.
   so email signups after that point could have auth metadata role `trainer`
   without matching `user_roles` or `trainers` rows. The migration backfilled
   affected metadata-driven users, including `trainer.seed2@pickgympt.test`.
+- `20261208170459` is applied to **dev only**; prod still needs it before the new
+  build points there. It adds `trainers.specs`, matches `get_schedule_demand` by
+  `student_user_id` as well as email, and moves booking points into
+  `claim_booking_points` (one 10P reward per member and week). The tightened
+  `points_insert_own` policy only exists for the build deployed before this
+  change; drop it once www.pickgympt.kr runs the new code.
+- `trainers.intro` may hold formatted text. Always show it through
+  `src/components/trainer-page/RichText.tsx`, never as raw HTML.
 - `20260629121227` adds trainer subscription plans (`Free`, `Mini`, `Basic`,
   `Pro`), stores each trainer's `subscription_plan`, enforces active student
   limits on `student_rosters`, and seeds 8,839 deduplicated gyms from

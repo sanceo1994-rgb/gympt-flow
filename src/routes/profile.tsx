@@ -284,10 +284,7 @@ function ProfilePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [gym, setGym] = useState("하이엔드 피트니스 강남점");
-  const [intro, setIntro] = useState(
-    role === "trainer" ? "8년차 퍼스널 트레이너. 평생 가져갈 운동 습관을 만들어드려요." : "",
-  );
+  const [gym, setGym] = useState("");
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [assignedTrainer, setAssignedTrainer] = useState<{
@@ -416,7 +413,7 @@ function ProfilePage() {
 
       const { data: trainerRow } = await supabase
         .from("trainers")
-        .select("id,name,gym,intro,onboarding_seen,subscription_plan")
+        .select("id,name,gym,onboarding_seen,subscription_plan")
         .eq("user_id", user.id)
         .maybeSingle();
 
@@ -428,7 +425,6 @@ function ProfilePage() {
         setName(pickDisplayName(trainerRow.name, meta.name, user.email?.split("@")[0]) ?? "");
         setPhone("");
         setGym(trainerRow.gym ?? "");
-        setIntro(trainerRow.intro ?? "");
         if (!(trainerRow.onboarding_seen ?? []).includes("profile")) setShowOnboardingTour(true);
         setRecentSession(null);
         setRecentHistory([]);
@@ -814,7 +810,6 @@ function ProfilePage() {
                 user_id: user.id,
                 name: normalizedName,
                 gym: gym || null,
-                intro: intro || null,
               },
               { onConflict: "user_id" },
             );
@@ -923,12 +918,22 @@ function ProfilePage() {
           </p>
         </div>
         {!editMode && (
-          <button
-            onClick={() => setEditMode(true)}
-            className="h-9 shrink-0 px-3.5 rounded-full bg-ink text-white text-[11.5px] font-extrabold inline-flex items-center gap-1.5 hover:brightness-110"
-          >
-            <Pencil className="h-3.5 w-3.5" /> <span className="hidden sm:inline">정보 수정</span><span className="sm:hidden">수정</span>
-          </button>
+          <div className="flex shrink-0 gap-2">
+            {role === "trainer" && (
+              <Link
+                to="/booking"
+                className="inline-flex h-9 items-center rounded-full bg-surface-muted px-3.5 text-[11.5px] font-extrabold text-ink hover:bg-muted"
+              >
+                내 소개 꾸미기
+              </Link>
+            )}
+            <button
+              onClick={() => setEditMode(true)}
+              className="h-9 shrink-0 px-3.5 rounded-full bg-ink text-white text-[11.5px] font-extrabold inline-flex items-center gap-1.5 hover:brightness-110"
+            >
+              <Pencil className="h-3.5 w-3.5" /> <span className="hidden sm:inline">정보 수정</span><span className="sm:hidden">수정</span>
+            </button>
+          </div>
         )}
       </div>
 

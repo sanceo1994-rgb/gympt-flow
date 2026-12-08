@@ -16,6 +16,8 @@ import { requestPhoneOtp, verifyPhoneOtp, confirmUserPhone } from "@/lib/phone-o
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { matchesKoreanSearch } from "@/lib/koreanSearch";
 import { LegalLinks } from "@/components/LegalLinks";
+import { TrainerPageForm } from "@/components/trainer-page/TrainerPageForm";
+import type { TrainerPageValues } from "@/lib/trainer-page";
 
 
 
@@ -24,7 +26,7 @@ export const Route = createFileRoute("/login")({
   component: Login,
 });
 
-type Step = "method" | "email" | "consent" | "role" | "confirm" | "done";
+type Step = "method" | "email" | "consent" | "role" | "confirm" | "page" | "done";
 type Role = "trainer" | "student";
 type GymOption = {
   id: string;
@@ -108,10 +110,11 @@ function Login() {
   const [trainerGym, setTrainerGym] = useState("");
   const [trainerGymId, setTrainerGymId] = useState<string | null>(null);
   const [gymOptions, setGymOptions] = useState<GymOption[]>([]);
-  // 가입 절차에서는 더 이상 입력받지 않고(빠른 가입을 위해 생략), 온보딩 투어에서
-  // "내 예약 화면" 단계로 안내해 나중에 채우도록 유도한다.
-  const trainerSpecs: string[] = [];
-  const trainerIntro = "";
+  // Set once a trainer's account exists, so the optional "page" step can save to it.
+  const [newTrainer, setNewTrainer] = useState<{
+    userId: string;
+    initial: TrainerPageValues;
+  } | null>(null);
   const [welcome, setWelcome] = useState<string | null>(null);
   const [emailMode, setEmailMode] = useState<"login" | "signup" | null>(null);
   const [emailErr, setEmailErr] = useState<string | null>(null);
@@ -497,8 +500,6 @@ function Login() {
             avatar_url: profile.avatar || null,
             gym: role === "trainer" ? trainerGym : null,
             gym_id: role === "trainer" ? trainerGymId : null,
-            intro: role === "trainer" ? trainerIntro : null,
-            specs: role === "trainer" ? trainerSpecs : [],
             theme_from: selectedPalette.from,
             theme_to: selectedPalette.to,
           },
@@ -553,7 +554,6 @@ function Login() {
           avatar_url: profile.avatar || null,
           gym: role === "trainer" ? trainerGym : null,
           gym_id: role === "trainer" ? trainerGymId : null,
-          intro: role === "trainer" ? trainerIntro : null,
           theme_from: selectedPalette.from,
           theme_to: selectedPalette.to,
         },
@@ -588,7 +588,6 @@ function Login() {
               name: profile.name,
               gym: trainerGym || null,
               gym_id: trainerGymId,
-              intro: trainerIntro || null,
               avatar_url: profile.avatar || null,
               theme_from: selectedPalette.from,
               theme_to: selectedPalette.to,
@@ -617,12 +616,35 @@ function Login() {
       }
     }
 
+    // No session means the account still has to be confirmed by email, so there
+    // is nothing to save the trainer page to yet.
+    const { data: sessionResult } = await supabase.auth.getSession();
+    const newUser = sessionResult.session?.user;
+    const { data: trainerRow } =
+      role === "trainer" && newUser
+        ? await supabase
+            .from("trainers")
+            .select("avatar_url,intro,specs")
+            .eq("user_id", newUser.id)
+            .maybeSingle()
+        : { data: null };
+
     setEmailBusy(false);
     trackEvent("Authentication Completed", {
       method,
       flow: "signup",
       role,
     });
+    if (newUser && trainerRow) {
+      setNewTrainer({ userId: newUser.id, initial: trainerRow });
+      setStep("page");
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    finishSignup();
+  };
+
+  const finishSignup = () => {
     setWelcome(profile.name || "회원");
     setTimeout(() => {
       setWelcome(null);
@@ -665,7 +687,7 @@ function Login() {
         <Link to="/" className="lg:hidden flex items-center mb-4 self-start">
           <img src={logo} alt="픽짐피티" className="h-[66px] w-auto max-w-full object-contain" />
         </Link>
-        {step !== "method" && step !== "done" && (
+        {step !== "method" && step !== "page" && step !== "done" && (
           <button
             onClick={() => {
               setEmailErr(null);
@@ -688,7 +710,7 @@ function Login() {
         )}
 
         <div className="flex-1 flex flex-col justify-center max-w-md w-full mx-auto">
-          {step !== "method" && <Stepper step={step} />}
+          {step !== "method" && <Stepper step={step} isTrainer={role === "trainer"} />}
 
             {step === "method" && (
               <div className="mt-6">
@@ -1038,6 +1060,23 @@ function Login() {
                 </div>
               </div>
             )}
+
+            {step === "page" && newTrainer && (
+              <div className="mt-6">
+                <h2 className="text-[26px] font-black leading-tight">내 페이지를 꾸며볼까요?</h2>
+                <p className="mb-9 mt-2 text-[15px] leading-relaxed text-ink/65">
+                  가입은 끝났어요. 여기서 쓴 내용은 회원이 보는 예약 화면에 나오고, 나중에 언제든
+                  고칠 수 있어요.
+                </p>
+                <TrainerPageForm
+                  userId={newTrainer.userId}
+                  initial={newTrainer.initial}
+                  submitLabel="저장하고 시작하기"
+                  onSaved={finishSignup}
+                  secondary={{ label: "나중에 할게요", onClick: finishSignup }}
+                />
+              </div>
+            )}
           </div>
           <div className="mt-10 pb-8">
             <LegalLinks />
@@ -1160,8 +1199,9 @@ function AuthStatusOverlay({
   );
 }
 
-function Stepper({ step }: { step: Step }) {
+function Stepper({ step, isTrainer }: { step: Step; isTrainer: boolean }) {
   const order: Step[] = ["consent", "role", "confirm"];
+  if (isTrainer) order.push("page");
   const idx = order.indexOf(step);
   if (idx < 0) return null;
   return (
