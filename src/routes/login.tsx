@@ -909,9 +909,9 @@ function Login() {
                       className="h-14 w-14 rounded-2xl bg-muted object-cover ring-2 ring-border"
                     />
                     <div className="min-w-0">
-                      <p className="text-[12px] font-black text-ink">??? ??? ??</p>
+                      <p className="text-[12px] font-black text-ink">카카오 프로필 사진을 가져왔어요</p>
                       <p className="mt-1 text-[11.5px] font-semibold leading-snug text-ink-soft">
-                        ?? ??? ??? ?? ??? ???. ??? ??? ??? ?? ???? ?????.
+                        이 사진이 프로필에 표시돼요. 가입한 뒤 내 정보에서 바꿀 수 있어요.
                       </p>
                     </div>
                   </div>

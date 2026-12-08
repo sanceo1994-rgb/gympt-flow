@@ -850,20 +850,20 @@ function StudentsPage() {
       <AlertDialog open={limitDialogOpen} onOpenChange={setLimitDialogOpen}>
         <AlertDialogContent className="max-w-[460px]">
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-black">??? ?? ??? ?????</AlertDialogTitle>
+            <AlertDialogTitle className="font-black">등록할 수 있는 회원 수를 넘었어요</AlertDialogTitle>
             <AlertDialogDescription>
-              ?? {currentPlan.name} ???? PT ? ??? ?? {currentPlan.activeStudentLimit}??? ??? ? ???.
-              ??? ??? ??? ???? ????.
-              {upgradePlan ? ` ${upgradePlan.name} ???? ???? ?? ${upgradePlan.activeStudentLimit}??? ??? ? ???.` : ""}
+              지금 쓰는 {currentPlan.name} 요금제는 PT 중인 회원을 최대 {currentPlan.activeStudentLimit}명까지 등록할 수 있어요.
+              이미 등록한 회원은 그대로 유지돼요.
+              {upgradePlan ? ` ${upgradePlan.name} 요금제로 바꾸면 최대 ${upgradePlan.activeStudentLimit}명까지 등록할 수 있어요.` : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>?? ??</AlertDialogCancel>
+            <AlertDialogCancel>닫기</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => navigate({ to: "/pricing" })}
               className="bg-primary text-white hover:bg-primary/90"
             >
-              ??? ????
+              요금제 보기
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
