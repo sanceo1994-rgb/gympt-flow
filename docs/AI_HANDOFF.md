@@ -19,13 +19,23 @@ another agent's changes just because they are uncommitted.
 - **Domain**: `pickgympt.kr` was bought. Code fallbacks and the support address
   use it. Vercel domain/DNS, Supabase Auth URLs and the Kakao web domain are
   dashboard steps for the owner; whether they were done is unconfirmed.
-- **Dev/prod database split**: proposed, not finally confirmed by the owner.
-  `symnrjcgtltcgizwbaax` is dev. `fgmnwsaecuuwylstlkcs` (`gympt-flow-prod`) was
-  created 2026-07-15 and no migrations have been applied to it.
-- **Do not replay `supabase/migrations/` onto prod as is.** No migration creates
-  `trainer_profiles`, which 13 migrations and the app use (see the drift section
-  below), and `20260618190000` seeds test accounts. Build a schema-only baseline
-  from the live dev schema first. A dry run does not detect this.
+- **Dev/prod database split**: approved by the owner on 2026-12-08, in progress.
+  `symnrjcgtltcgizwbaax` is dev/test, `fgmnwsaecuuwylstlkcs` is prod. The owner may
+  rename both in the dashboard, so identify them by ref, not by name.
+  - Done on prod: schema from `supabase/baselines/20261208064917_prod_baseline.sql`,
+    8,839 gyms, 4 plans, 2 empty buckets. All 56 migration versions up to
+    `20261208064917` are recorded as applied. Test accounts, demo schedules and ads
+    were left out on purpose.
+  - **The live site still uses the dev database.** Remaining: Auth URLs and Kakao
+    on prod, test against prod, switch the Vercel env vars, add a guarded prod
+    target to `scripts/supabase-workflow.mjs` (it only targets dev today).
+  - Every new migration must also reach prod before the live site needs it.
+  - Known difference: `trainer_dashboard_responses` is `security_invoker` on prod.
+    On dev it bypasses RLS and `anon` can read it. Fix dev with a migration.
+  - `is_admin()` trusts an email address. Keep email confirmation on in prod and
+    have the owner register that address before opening signup.
+- **Never replay `supabase/migrations/` onto an empty database.** No migration creates
+  `trainer_profiles`, and `20260618190000` seeds test accounts. Use the baseline.
 - **Booking runs in two rounds (owner's decision).** PT members pick first and the
   trainer confirms them. Only then does the trainer open the OT round, where OT
   members pick from the time that is left. `mark_schedule_requested` with no
