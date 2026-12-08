@@ -372,9 +372,7 @@ function Booking() {
   const [weekPoints, setWeekPoints] = useState<number>(0);
 
   // Trainer announcement (owner-editable)
-  const [announcement, setAnnouncement] = useState<string>(
-    "5월 25일(월)은 세미나로 휴무입니다. 해당 주는 화·수·금에 더 많은 시간대를 열어두었으니 미리 선택 부탁드려요!",
-  );
+  const [announcement, setAnnouncement] = useState("");
   const [annOpen, setAnnOpen] = useState(false);
   const [annDraft, setAnnDraft] = useState("");
   const [annSaving, setAnnSaving] = useState(false);
@@ -875,6 +873,8 @@ function Booking() {
     fn();
   };
 
+  const visibleHours = HOURS.filter((h) => h >= bookingStartHour && h < bookingEndHour);
+
   const freeMinutes = (key: string) => {
     const { day, hour } = splitHourKey(key);
     return HOUR_CELLS.filter((minute) => !busyCells.has(cellKey(day, hour * 60 + minute)));
@@ -1331,13 +1331,19 @@ function Booking() {
       </section>
 
       {/* Announcement */}
-      <section className="mt-3 rounded-2xl border-2 border-border-strong bg-white p-4 sm:p-5 flex gap-3">
-        <div className="h-9 w-9 rounded-full bg-[oklch(0.95_0.08_240)] text-[oklch(0.45_0.18_240)] grid place-items-center shrink-0 border border-[oklch(0.80_0.10_240)]">
+      <section
+        className={`mt-3 rounded-2xl border-2 p-4 sm:p-5 flex gap-3 ${announcement ? "border-primary bg-primary/[0.06]" : "border-border-strong bg-white"}`}
+      >
+        <div
+          className={`h-9 w-9 rounded-full grid place-items-center shrink-0 ${announcement ? "bg-primary text-white" : "bg-surface-muted text-ink-soft"}`}
+        >
           <Megaphone className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+            <p
+              className={`text-[13px] font-extrabold ${announcement ? "text-primary" : "text-ink-soft"}`}
+            >
               트레이너 공지
             </p>
             {isOwnerTrainer && (
@@ -1353,9 +1359,13 @@ function Booking() {
               </button>
             )}
           </div>
-          <p className="mt-0.5 text-[13.5px] text-ink leading-relaxed whitespace-pre-wrap">
-            {announcement || "(아직 등록된 공지가 없어요)"}
-          </p>
+          {announcement ? (
+            <p className="mt-1.5 text-[18px] sm:text-[21px] font-extrabold text-ink leading-snug whitespace-pre-wrap break-keep [overflow-wrap:anywhere]">
+              {announcement}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-[13.5px] text-ink-soft">(아직 등록된 공지가 없어요)</p>
+          )}
         </div>
       </section>
 
@@ -1527,17 +1537,15 @@ function Booking() {
                 ))}
               </div>
               <div className="grid grid-cols-[32px_repeat(7,minmax(0,1fr))] sm:grid-cols-[44px_repeat(7,1fr)]">
-                {HOURS.map((h) => (
+                {visibleHours.map((h) => (
                   <React.Fragment key={h}>
                     <div className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums">
                       {String(h).padStart(2, "0")}
                     </div>
                     {DAYS.map((d, dayIndex) => {
                       const key = `${d}-${h}`;
-                      const outsideHours = h < bookingStartHour || h >= bookingEndHour;
                       const free = freeMinutes(key);
                       const closed =
-                        outsideHours ||
                         defaultClosedSlots.has(`${dayIndex}-${h}`) ||
                         (bookingSchedule?.closedKeys.has(key) ?? false) ||
                         free.length === 0;
@@ -2072,7 +2080,7 @@ function Booking() {
           <DialogHeader>
             <DialogTitle>첫/마지막 시간 설정</DialogTitle>
             <DialogDescription>
-              설정한 시간 바깥은 학생들의 시간표에서 항상 닫혀있어요. 새로 보내는 요청부터 적용돼요.
+              설정한 시간 바깥은 시간표에 보이지 않아요. 새로 보내는 요청부터 적용돼요.
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-3">
@@ -2183,29 +2191,26 @@ function Booking() {
               ))}
             </div>
             <div className="grid grid-cols-[40px_repeat(7,1fr)] max-h-[480px] overflow-y-auto">
-              {HOURS.map((h) => (
+              {visibleHours.map((h) => (
                 <React.Fragment key={h}>
                   <div className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums">
                     {String(h).padStart(2, "0")}
                   </div>
                   {DAYS.map((_, dayIndex) => {
                     const key = `${dayIndex}-${h}`;
-                    const isOutsideHours = h < bookingStartHour || h >= bookingEndHour;
                     const isClosed = defaultClosedSlots.has(key);
                     return (
                       <button
                         key={key}
-                        disabled={isOutsideHours || defaultClosedSaving}
+                        disabled={defaultClosedSaving}
                         onClick={() => toggleDefaultClosedSlot(dayIndex, h)}
                         className={`relative h-10 border-b border-l border-border transition ${
-                          isOutsideHours
-                            ? "bg-muted text-muted-foreground/40 cursor-not-allowed"
-                            : isClosed
-                              ? "bg-destructive/15 hover:bg-destructive/25"
-                              : "hover:ring-2 hover:ring-ink/30 hover:ring-inset"
+                          isClosed
+                            ? "bg-destructive/15 hover:bg-destructive/25"
+                            : "hover:ring-2 hover:ring-ink/30 hover:ring-inset"
                         }`}
                       >
-                        {!isOutsideHours && isClosed && (
+                        {isClosed && (
                           <Lock className="absolute inset-0 m-auto h-3 w-3 text-destructive" />
                         )}
                       </button>
@@ -2216,8 +2221,7 @@ function Booking() {
             </div>
           </div>
           <p className="mt-3 text-[12px] text-ink-soft leading-relaxed">
-            회색 칸은 첫/마지막 시간 설정 바깥이라 항상 닫혀있어요. 빨간 칸을 눌러 매주 고정으로 닫을
-            시간을 추가하거나 해제할 수 있어요.
+            칸을 눌러 매주 고정으로 닫을 시간을 추가하거나 해제할 수 있어요. 빨간 칸이 닫힌 시간이에요.
           </p>
         </SheetContent>
       </Sheet>

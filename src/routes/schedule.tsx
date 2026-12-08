@@ -56,6 +56,7 @@ import {
   START_STEP_MINUTES,
   type TimedSession,
 } from "@/lib/maximize-schedule";
+import { RecipientTable } from "@/components/RecipientTable";
 import { pickDisplayName } from "@/lib/display-name";
 import { trackEvent } from "@/lib/analytics";
 import { OnboardingTour, type TourStep } from "@/components/OnboardingTour";
@@ -272,9 +273,11 @@ type Student = {
   /** 학생이 가능하다고 고른 10분 칸 (cellKey). */
   cells: string[];
   lastPT: string;
+  lastPTAt: number | null;
   remaining: number;
   total: number;
   joinedAt: string;
+  joinedAtMs: number;
   isOt: boolean;
   studentUserId?: string | null;
   rosterId?: string;
@@ -713,10 +716,12 @@ function Schedule() {
       const now = Date.now();
       const rosterById = new Map((rosters ?? []).map((roster) => [roster.id, roster]));
       const latestCompleted = new Map<string, string>();
+      const latestCompletedAt = new Map<string, number>();
       for (const session of sessions ?? []) {
         if (session.status === "cancelled") continue;
         if (new Date(session.scheduled_at).getTime() > now) continue;
         if (!latestCompleted.has(session.roster_id)) {
+          latestCompletedAt.set(session.roster_id, new Date(session.scheduled_at).getTime());
           latestCompleted.set(
             session.roster_id,
             new Date(session.scheduled_at).toLocaleDateString("ko-KR", {
@@ -855,9 +860,11 @@ function Schedule() {
             picks: [],
             cells: [],
             lastPT: latestCompleted.get(roster.id) || "기록 없음",
+            lastPTAt: latestCompletedAt.get(roster.id) ?? null,
             remaining: roster.remaining_sessions,
             total: roster.total_sessions,
             joinedAt: new Date(roster.created_at).toLocaleDateString("ko-KR"),
+            joinedAtMs: new Date(roster.created_at).getTime(),
             isOt: isOtMember(roster.remaining_sessions, roster.total_sessions, roster.memo),
             studentUserId: roster.student_user_id,
             rosterId: roster.id,
@@ -998,9 +1005,11 @@ function Schedule() {
             minutes.map((minute) => cellKey(day, hour * 60 + minute)),
           ),
           lastPT: latestCompleted.get(roster.id) || "기록 없음",
+          lastPTAt: latestCompletedAt.get(roster.id) ?? null,
           remaining: roster.remaining_sessions,
           total: roster.total_sessions,
           joinedAt: new Date(roster.created_at).toLocaleDateString("ko-KR"),
+          joinedAtMs: new Date(roster.created_at).getTime(),
           isOt: isOtMember(roster.remaining_sessions, roster.total_sessions, roster.memo),
           studentUserId: roster.student_user_id,
           rosterId: roster.id,
@@ -1343,11 +1352,18 @@ function Schedule() {
     });
   };
 
+  const visibleHours = HOURS.filter(
+    (h) =>
+      (h >= bookingStartHour && h < bookingEndHour) ||
+      DAYS.some((d) => (PICKS[`${d}-${h}`]?.length ?? 0) > 0) ||
+      assignments.some((a) => Math.floor(a.start / 60) === h),
+  );
+
   const closeDay = (d: string) => {
     if (requestSentAt != null && !closeEditMode) return;
     setPendingClose((p) => {
       const n = new Set(p);
-      HOURS.forEach((h) => {
+      visibleHours.forEach((h) => {
         const k = `${d}-${h}`;
         if (n.has(k)) n.delete(k);
         else n.add(k);
@@ -2339,7 +2355,7 @@ function Schedule() {
             ))}
           </div>
           <div className="relative z-20 grid grid-cols-[26px_repeat(7,minmax(0,1fr))] sm:grid-cols-[44px_repeat(7,minmax(0,1fr))]">
-            {HOURS.map((h) => (
+            {visibleHours.map((h) => (
               <React.Fragment key={h}>
                 <button
                   onClick={() => closeHour(h)}
@@ -2705,7 +2721,7 @@ function Schedule() {
                       ))}
                     </div>
                     <div className="grid grid-cols-[40px_repeat(7,1fr)] max-h-[420px] overflow-y-auto">
-                      {HOURS.map((h) => (
+                      {visibleHours.map((h) => (
                         <React.Fragment key={h}>
                           <div className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums">
                             {String(h).padStart(2, "0")}
@@ -3270,7 +3286,7 @@ function Schedule() {
 
       {/* Right-side panel — invite or confirm */}
       <Sheet open={!!panel} onOpenChange={(v) => !v && setPanel(null)}>
-        <SheetContent side="right" className="w-[88vw] sm:!max-w-[50vw] overflow-y-auto">
+        <SheetContent side="right" className="w-[94vw] px-4 sm:px-6 sm:!max-w-[max(50vw,580px)] overflow-y-auto">
           <SheetHeader>
             <span className="inline-flex w-fit chip bg-primary/10 text-primary">
               {panel === "invite" ? (
@@ -3353,45 +3369,18 @@ function Schedule() {
                 </button>
               </div>
             </div>
-            <ul className="rounded-xl border border-border divide-y divide-border max-h-[40vh] overflow-y-auto">
-              {panelStudents.map((s) => {
-                const checked = panelSelected.has(s.name);
-                return (
-                  <li key={s.name}>
-                    <button
-                      onClick={() => togglePanelStudent(s.name)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 ${checked ? "bg-primary/[0.04]" : ""}`}
-                    >
-                      <span
-                        className={`h-5 w-5 rounded-md border-2 grid place-items-center shrink-0 transition ${checked ? "bg-primary border-primary" : "border-border bg-white"}`}
-                      >
-                        {checked && <Check className="h-3 w-3 text-white" />}
-                      </span>
-                      <div className="h-8 w-8 rounded-full bg-surface-muted grid place-items-center font-black text-[12px] text-ink shrink-0">
-                        {s.name[0]}
-                      </div>
-                      <div className="flex-1 min-w-0 leading-tight">
-                        <p className="text-[13px] font-bold text-ink">
-                          {s.name} {s.isOt && <OtChip />}
-                        </p>
-                        <p className="text-[11px] text-ink-soft">
-                          최근 PT {s.lastPT} · 잔여{" "}
-                          <span className={!s.isOt && s.remaining <= 5 ? "text-destructive font-bold" : ""}>
-                            {s.remaining}회
-                          </span>{" "}
-                          · 등록 {s.joinedAt}
-                        </p>
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-              {panel === "confirm" && panelStudents.length === 0 && (
-                <li className="px-3 py-8 text-center text-[12px] font-bold text-ink-soft">
-                  자동 확정된 회원이 아직 없어요.
-                </li>
-              )}
-            </ul>
+            <RecipientTable
+              students={panelStudents}
+              locked={panel === "invite" && inviteAudience === "pt" ? uninvitedOt : []}
+              selected={panelSelected}
+              onToggle={togglePanelStudent}
+              onSelectAll={(checked) =>
+                setPanelSelected(new Set(checked ? panelStudents.map((s) => s.name) : []))
+              }
+              emptyText={
+                panel === "confirm" ? "자동 확정된 회원이 아직 없어요." : "요청할 회원이 없어요."
+              }
+            />
           </div>
 
           {panel === "confirm" && panelExcludedStudents.length > 0 && (
