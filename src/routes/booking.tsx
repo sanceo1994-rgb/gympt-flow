@@ -379,6 +379,8 @@ function Booking() {
   const [bookingStartHour, setBookingStartHour] = useState(6);
   const [bookingEndHour, setBookingEndHour] = useState(22);
   const [hoursDraft, setHoursDraft] = useState({ start: 6, end: 22 });
+  // Raised to load the timetable again after the operating hours changed.
+  const [scheduleVersion, setScheduleVersion] = useState(0);
   const [hoursSaving, setHoursSaving] = useState(false);
   const [upgradePromptOpen, setUpgradePromptOpen] = useState(false);
   const [defaultClosedOpen, setDefaultClosedOpen] = useState(false);
@@ -632,7 +634,7 @@ function Booking() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user?.id, user?.email, isTrainerRole, locationSearch]);
+  }, [authLoading, user?.id, user?.email, isTrainerRole, locationSearch, scheduleVersion]);
 
   // Determine gate state based on auth + roster
   const isOwnerTrainer = isTrainerRole && !!user && trainerRecord?.user_id === user.id;
@@ -753,8 +755,65 @@ function Booking() {
     };
   }, [trainerRecord?.id]);
 
+  // A trainer who never opened /schedule has no trainer_profiles row yet, so the
+  // settings on this page create it when they are first saved.
+  const saveTrainerProfile = async (
+    hours: { booking_start_hour?: number; booking_end_hour?: number } = {},
+  ) => {
+    if (!user || !trainerRecord) throw new Error("trainer is not loaded");
+    const { data, error } = await supabase
+      .from("trainer_profiles")
+      .upsert(
+        { user_id: user.id, display_name: trainerRecord.name, ...hours },
+        { onConflict: "user_id" },
+      )
+      .select("id")
+      .single();
+    if (error) throw error;
+    setTrainerProfileId(data.id);
+    return data.id;
+  };
+
+  // Weeks are filled with open and closed hours when they are created, which is
+  // before the request goes out. Only hours that moved in or out of the operating
+  // time change, so single times the trainer closed by hand stay closed.
+  const applyHoursToUnsentWeeks = async (profileId: string) => {
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const { data: weeks, error } = await supabase
+      .from("weekly_schedules" as never)
+      .select("id")
+      .eq("trainer_id", profileId)
+      .is("request_sent_at", null)
+      .gte("week_start", formatLocalISODate(monday));
+    if (error) throw error;
+    const weekIds = ((weeks ?? []) as unknown as { id: string }[]).map((week) => week.id);
+    if (!weekIds.length) return;
+
+    const changes = HOURS.flatMap((hour) => {
+      const wasOpen = hour >= bookingStartHour && hour < bookingEndHour;
+      const isOpen = hour >= hoursDraft.start && hour < hoursDraft.end;
+      if (wasOpen === isOpen) return [];
+      const days = DAYS.map((_, day) => day).filter(
+        (day) => !isOpen || !defaultClosedSlots.has(`${day}-${hour}`),
+      );
+      return [{ hour, days, isOpen }];
+    });
+    const results = await Promise.all(
+      changes.map(({ hour, days, isOpen }) =>
+        supabase
+          .from("time_slots" as never)
+          .update({ is_closed: !isOpen } as never)
+          .in("schedule_id", weekIds)
+          .eq("hour", hour)
+          .in("day_of_week", days),
+      ),
+    );
+    const failed = results.find((result) => result.error);
+    if (failed?.error) throw failed.error;
+  };
+
   const saveBookingHours = async () => {
-    if (!user || !trainerProfileId) return;
     if (hoursDraft.start >= hoursDraft.end) {
       setToast({ title: "시작 시간은 끝 시간보다 빨라야 해요." });
       setTimeout(() => setToast(null), 2400);
@@ -762,17 +821,21 @@ function Booking() {
     }
     setHoursSaving(true);
     try {
-      const { error } = await supabase
-        .from("trainer_profiles" as never)
-        .update({ booking_start_hour: hoursDraft.start, booking_end_hour: hoursDraft.end } as never)
-        .eq("id", trainerProfileId);
-      if (error) throw error;
+      const profileId = trainerProfileId ?? (await saveTrainerProfile());
+      // Weeks first: if this fails the old hours are kept and saving again retries it.
+      await applyHoursToUnsentWeeks(profileId);
+      await saveTrainerProfile({
+        booking_start_hour: hoursDraft.start,
+        booking_end_hour: hoursDraft.end,
+      });
       setBookingStartHour(hoursDraft.start);
       setBookingEndHour(hoursDraft.end);
       setHoursOpen(false);
       setToast({ title: "운영 시간을 저장했어요.", sub: "다음에 새로 보내는 요청부터 적용돼요." });
+      setScheduleVersion((version) => version + 1);
       setTimeout(() => setToast(null), 2800);
-    } catch {
+    } catch (cause) {
+      console.error("[booking-hours] save failed", cause);
       setToast({ title: "저장에 실패했어요. 다시 시도해주세요." });
       setTimeout(() => setToast(null), 2400);
     } finally {
@@ -781,16 +844,16 @@ function Booking() {
   };
 
   const toggleDefaultClosedSlot = async (day: number, hour: number) => {
-    if (!trainerProfileId) return;
     const key = `${day}-${hour}`;
     const isClosed = defaultClosedSlots.has(key);
     setDefaultClosedSaving(true);
     try {
+      const profileId = trainerProfileId ?? (await saveTrainerProfile());
       if (isClosed) {
         const { error } = await supabase
           .from("trainer_default_closed_slots" as never)
           .delete()
-          .eq("trainer_profile_id", trainerProfileId)
+          .eq("trainer_profile_id", profileId)
           .eq("day_of_week", day)
           .eq("hour", hour);
         if (error) throw error;
@@ -801,7 +864,7 @@ function Booking() {
         });
       } else {
         const { error } = await supabase.from("trainer_default_closed_slots" as never).insert({
-          trainer_profile_id: trainerProfileId,
+          trainer_profile_id: profileId,
           day_of_week: day,
           hour,
         } as never);
