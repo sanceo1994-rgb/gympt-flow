@@ -117,11 +117,14 @@ export function LeftRail() {
   useEffect(() => {
     let cancelled = false;
     const loadLeftAds = () => {
+      const now = new Date().toISOString();
       supabase
         .from("app_ads" as never)
-        .select("id,label,title,description,cta_label,cta_href,tone,action,image_url")
+        .select("id,label,title,description,cta_label,cta_href,tone,action,image_url,starts_at,ends_at")
         .eq("is_active", true)
         .eq("placement", "left_rail")
+        .or(`starts_at.is.null,starts_at.lte.${now}`)
+        .or(`ends_at.is.null,ends_at.gte.${now}`)
         .order("priority", { ascending: true })
         .then(({ data, error }) => {
           if (cancelled || error) return;

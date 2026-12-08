@@ -14,6 +14,15 @@ import {
   Search,
   Save,
   Image as ImageIcon,
+  Pencil,
+  Wand2,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  ChevronUp,
+  Building2,
+  CalendarRange,
+  Banknote,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -786,6 +795,11 @@ type TrainerListRow = {
   referredPaidCount: number;
 };
 
+// 자동 배치 알고리즘: 관리 회원 수(×2) + 결제 전환(×5) + 추천 트레이너(×1) 가중 합산
+function autoScore(t: TrainerListRow) {
+  return t.studentCount * 2 + t.referredPaidCount * 5 + t.referredCount;
+}
+
 function TrainersTab() {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<TrainerListRow[]>([]);
@@ -795,75 +809,142 @@ function TrainersTab() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [autoRanking, setAutoRanking] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [allRows, setAllRows] = useState<TrainerListRow[]>([]);
 
   useEffect(() => {
     setPage(0);
   }, [query]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    const q = query.trim();
+  const fetchTrainerPage = async (q: string, pg: number, cancelled: () => boolean) => {
     let req = supabase
       .from("trainers")
       .select("id,name,gym,featured_rank,subscription_plan", { count: "exact" })
       .order("featured_rank", { ascending: true, nullsFirst: false })
       .order("name", { ascending: true })
-      .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      .range(pg * PAGE_SIZE, pg * PAGE_SIZE + PAGE_SIZE - 1);
     if (q) req = req.ilike("name", `%${q}%`);
-    req.then(async ({ data, count }) => {
-      if (cancelled) return;
-      const trainerRows = data ?? [];
-      const ids = trainerRows.map((t) => t.id);
-      const studentCountByTrainer = new Map<string, number>();
-      const referredCountByTrainer = new Map<string, number>();
-      const referredPaidCountByTrainer = new Map<string, number>();
-      if (ids.length) {
-        // 학생 관리 페이지(students.tsx)와 동일하게 — 회원 상태/잔여 횟수와
-        // 무관하게 등록된 roster 전체를 "관리 회원"으로 센다.
-        const [{ data: rosterRows }, { data: referralRows }] = await Promise.all([
-          supabase.from("student_rosters").select("trainer_id").in("trainer_id", ids),
-          supabase
-            .from("trainer_referrals" as never)
-            .select("referrer_trainer_id,status")
-            .in("referrer_trainer_id", ids),
-        ]);
-        for (const row of rosterRows ?? []) {
-          studentCountByTrainer.set(row.trainer_id, (studentCountByTrainer.get(row.trainer_id) ?? 0) + 1);
-        }
-        for (const row of (referralRows ?? []) as unknown as { referrer_trainer_id: string; status: string }[]) {
-          referredCountByTrainer.set(
+    const { data, count } = await req;
+    if (cancelled()) return;
+    const trainerRows = data ?? [];
+    const ids = trainerRows.map((t) => t.id);
+    const studentCountByTrainer = new Map<string, number>();
+    const referredCountByTrainer = new Map<string, number>();
+    const referredPaidCountByTrainer = new Map<string, number>();
+    if (ids.length) {
+      const [{ data: rosterRows }, { data: referralRows }] = await Promise.all([
+        supabase.from("student_rosters").select("trainer_id").in("trainer_id", ids),
+        supabase
+          .from("trainer_referrals" as never)
+          .select("referrer_trainer_id,status")
+          .in("referrer_trainer_id", ids),
+      ]);
+      for (const row of rosterRows ?? []) {
+        studentCountByTrainer.set(row.trainer_id, (studentCountByTrainer.get(row.trainer_id) ?? 0) + 1);
+      }
+      for (const row of (referralRows ?? []) as unknown as { referrer_trainer_id: string; status: string }[]) {
+        referredCountByTrainer.set(
+          row.referrer_trainer_id,
+          (referredCountByTrainer.get(row.referrer_trainer_id) ?? 0) + 1,
+        );
+        if (row.status === "first_payment_completed" || row.status === "rewarded") {
+          referredPaidCountByTrainer.set(
             row.referrer_trainer_id,
-            (referredCountByTrainer.get(row.referrer_trainer_id) ?? 0) + 1,
+            (referredPaidCountByTrainer.get(row.referrer_trainer_id) ?? 0) + 1,
           );
-          if (row.status === "first_payment_completed" || row.status === "rewarded") {
-            referredPaidCountByTrainer.set(
-              row.referrer_trainer_id,
-              (referredPaidCountByTrainer.get(row.referrer_trainer_id) ?? 0) + 1,
-            );
-          }
         }
       }
-      if (cancelled) return;
-      setRows(
-        trainerRows.map((t) => ({
-          id: t.id,
-          name: t.name,
-          gym: t.gym,
-          featured_rank: t.featured_rank,
-          subscriptionPlan: t.subscription_plan ?? "free",
-          studentCount: studentCountByTrainer.get(t.id) ?? 0,
-          referredCount: referredCountByTrainer.get(t.id) ?? 0,
-          referredPaidCount: referredPaidCountByTrainer.get(t.id) ?? 0,
-        })),
-      );
-      setTotal(count ?? 0);
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [query, page]);
+    }
+    if (cancelled()) return;
+    const mapped = trainerRows.map((t) => ({
+      id: t.id,
+      name: t.name,
+      gym: t.gym,
+      featured_rank: t.featured_rank,
+      subscriptionPlan: t.subscription_plan ?? "free",
+      studentCount: studentCountByTrainer.get(t.id) ?? 0,
+      referredCount: referredCountByTrainer.get(t.id) ?? 0,
+      referredPaidCount: referredPaidCountByTrainer.get(t.id) ?? 0,
+    }));
+    setRows(mapped);
+    setTotal(count ?? 0);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    let isCancelled = false;
+    setLoading(true);
+    void fetchTrainerPage(query.trim(), page, () => isCancelled);
+    return () => { isCancelled = true; };
+  }, [query, page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 전체 트레이너 데이터 (자동 배치 + 미리보기용)
+  const fetchAllForRanking = async () => {
+    const { data: allTrainers } = await supabase
+      .from("trainers")
+      .select("id,name,gym,featured_rank,subscription_plan")
+      .order("name", { ascending: true });
+    const ids = (allTrainers ?? []).map((t) => t.id);
+    if (!ids.length) return [];
+    const [{ data: rosterRows }, { data: referralRows }] = await Promise.all([
+      supabase.from("student_rosters").select("trainer_id").in("trainer_id", ids),
+      supabase
+        .from("trainer_referrals" as never)
+        .select("referrer_trainer_id,status")
+        .in("referrer_trainer_id", ids),
+    ]);
+    const sc = new Map<string, number>();
+    const rc = new Map<string, number>();
+    const rpc = new Map<string, number>();
+    for (const row of rosterRows ?? []) sc.set(row.trainer_id, (sc.get(row.trainer_id) ?? 0) + 1);
+    for (const row of (referralRows ?? []) as unknown as { referrer_trainer_id: string; status: string }[]) {
+      rc.set(row.referrer_trainer_id, (rc.get(row.referrer_trainer_id) ?? 0) + 1);
+      if (row.status === "first_payment_completed" || row.status === "rewarded")
+        rpc.set(row.referrer_trainer_id, (rpc.get(row.referrer_trainer_id) ?? 0) + 1);
+    }
+    return (allTrainers ?? []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      gym: t.gym,
+      featured_rank: t.featured_rank,
+      subscriptionPlan: t.subscription_plan ?? "free",
+      studentCount: sc.get(t.id) ?? 0,
+      referredCount: rc.get(t.id) ?? 0,
+      referredPaidCount: rpc.get(t.id) ?? 0,
+    }));
+  };
+
+  const handleAutoRank = async () => {
+    if (!confirm("전체 트레이너를 활동 지표 기반으로 자동 순위 배치합니다. 기존 수동 순위가 모두 초기화돼요. 계속할까요?")) return;
+    setAutoRanking(true);
+    setErr(null);
+    try {
+      const all = await fetchAllForRanking();
+      const sorted = [...all].sort((a, b) => autoScore(b) - autoScore(a));
+      const updates = sorted.map((t, i) => supabase.from("trainers").update({ featured_rank: i + 1 }).eq("id", t.id));
+      const results = await Promise.all(updates);
+      const failed = results.find((r) => r.error);
+      if (failed?.error) throw failed.error;
+      setAllRows(sorted.map((t, i) => ({ ...t, featured_rank: i + 1 })));
+      setDrafts({});
+      // 현재 페이지 새로고침
+      let isCancelled = false;
+      setLoading(true);
+      await fetchTrainerPage(query.trim(), page, () => isCancelled);
+    } catch {
+      setErr("자동 배치 중 오류가 발생했어요. 다시 시도해주세요.");
+    } finally {
+      setAutoRanking(false);
+    }
+  };
+
+  const handleShowPreview = async () => {
+    if (showPreview) { setShowPreview(false); return; }
+    const all = await fetchAllForRanking();
+    setAllRows(all);
+    setShowPreview(true);
+  };
 
   const saveRank = async (trainer: TrainerListRow) => {
     const draft = drafts[trainer.id];
@@ -891,9 +972,57 @@ function TrainersTab() {
   return (
     <Card title={`전체 트레이너 (${total.toLocaleString()})`} icon={<Trophy className="h-4 w-4" />}>
       <p className="text-[11.5px] text-ink-soft">
-        순위를 지정하면 트레이너 랭킹(우측 레일 "인기 트레이너 TOP 5")에 그 순서대로 노출돼요. 숫자가
-        낮을수록 먼저 보여요.
+        순위를 지정하면 트레이너 랭킹(우측 레일 "인기 트레이너 TOP 5")에 그 순서대로 노출돼요. 숫자가 낮을수록 먼저 보여요.
+        새로 가입한 트레이너는 순위 미지정 시 가입일 최신 순으로 자동 배치됩니다.
       </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          onClick={handleAutoRank}
+          disabled={autoRanking}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[12px] font-extrabold text-white shadow-pop disabled:opacity-40"
+        >
+          <Wand2 className="h-3.5 w-3.5" />
+          {autoRanking ? "배치 중..." : "자동 배치"}
+        </button>
+        <button
+          onClick={handleShowPreview}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-strong bg-white px-3.5 text-[12px] font-bold text-ink"
+        >
+          {showPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          {showPreview ? "미리보기 닫기" : "현재 TOP 5 미리보기"}
+        </button>
+        <p className="text-[11px] text-ink-soft">자동 배치: 관리 회원 ×2 + 결제 전환 ×5 + 추천 트레이너 ×1</p>
+      </div>
+
+      {showPreview && allRows.length > 0 && (
+        <div className="mt-3 rounded-xl border border-primary/20 bg-primary/[0.03] p-3">
+          <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-primary">인기 트레이너 TOP 5 (현재 랭킹)</p>
+          <ol className="space-y-1.5">
+            {[...allRows]
+              .sort((a, b) => {
+                const ar = a.featured_rank ?? 9999;
+                const br = b.featured_rank ?? 9999;
+                if (ar !== br) return ar - br;
+                return autoScore(b) - autoScore(a);
+              })
+              .slice(0, 5)
+              .map((t, i) => (
+                <li key={t.id} className="flex items-center gap-2 text-[12px]">
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-white text-[10px] font-black text-ink-soft shadow-sm">
+                    {i + 1}
+                  </span>
+                  <span className="font-bold text-ink">{t.name}</span>
+                  <span className="text-ink-soft">{t.gym ?? "소속 미입력"}</span>
+                  <span className="ml-auto text-[11px] tabular-nums text-ink-soft">
+                    회원 {t.studentCount} · 전환 {t.referredPaidCount}
+                  </span>
+                </li>
+              ))}
+          </ol>
+        </div>
+      )}
+
       <div className="relative mt-3">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
@@ -1011,78 +1140,246 @@ type Ad = {
   tone: string;
   is_active: boolean;
   image_url: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  advertiser_name: string | null;
+  advertiser_contact: string | null;
+  revenue_amount: number | null;
+  paid_at: string | null;
 };
+
+type AdForm = {
+  title: string;
+  description: string;
+  audience: string;
+  placement: string;
+  ctaLabel: string;
+  ctaHref: string;
+  advertiserName: string;
+  advertiserContact: string;
+  revenueAmount: string;
+  paidAt: string;
+  startsAt: string;
+  endsAt: string;
+};
+
+const EMPTY_AD_FORM: AdForm = {
+  title: "",
+  description: "",
+  audience: "all",
+  placement: "mobile_menu",
+  ctaLabel: "자세히 보기",
+  ctaHref: "/pricing",
+  advertiserName: "",
+  advertiserContact: "",
+  revenueAmount: "",
+  paidAt: "",
+  startsAt: "",
+  endsAt: "",
+};
+
+function placementLabel(p: string) {
+  if (p === "left_rail") return "데스크톱 좌측 사이드바";
+  if (p === "mobile_menu") return "모바일 우측 메뉴";
+  return p;
+}
+
+function AdFormFields({
+  form,
+  setForm,
+  imageFile,
+  imagePreview,
+  fileInputRef,
+  onPickImage,
+}: {
+  form: AdForm;
+  setForm: (fn: (p: AdForm) => AdForm) => void;
+  imageFile: File | null;
+  imagePreview: string | null;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onPickImage: (f: File) => void;
+}) {
+  const inp = "h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white";
+  return (
+    <div className="grid gap-2.5 sm:grid-cols-2">
+      {/* 콘텐츠 */}
+      <p className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">광고 콘텐츠</p>
+      <input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="제목" className={inp} />
+      <select value={form.audience} onChange={(e) => setForm((p) => ({ ...p, audience: e.target.value }))} className={inp}>
+        <option value="all">대상: 전체</option>
+        <option value="student">대상: 회원</option>
+        <option value="trainer">대상: 트레이너</option>
+      </select>
+      <select value={form.placement} onChange={(e) => setForm((p) => ({ ...p, placement: e.target.value }))} className={inp}>
+        <option value="mobile_menu">위치: 모바일 우측 메뉴</option>
+        <option value="left_rail">위치: 데스크톱 좌측 사이드바</option>
+      </select>
+      <input value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} placeholder="내용" className={inp} />
+      <input value={form.ctaLabel} onChange={(e) => setForm((p) => ({ ...p, ctaLabel: e.target.value }))} placeholder="버튼 텍스트" className={inp} />
+      <input value={form.ctaHref} onChange={(e) => setForm((p) => ({ ...p, ctaHref: e.target.value }))} placeholder="이동 경로 (예: /pricing)" className={inp} />
+
+      {/* 배너 이미지 */}
+      <div className="sm:col-span-2 rounded-xl border border-dashed border-border-strong bg-surface-muted p-3">
+        <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">배너 이미지 (선택)</p>
+        <p className="mt-0.5 text-[11px] text-ink-soft">{AD_IMAGE_RECOMMENDATION}</p>
+        <div className="mt-2 flex items-center gap-3">
+          {imagePreview && <img src={imagePreview} alt="" className="h-14 w-24 rounded-lg object-cover" />}
+          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPickImage(f); }} />
+          <button onClick={() => fileInputRef.current?.click()} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-strong bg-white px-3.5 text-[12px] font-bold text-ink">
+            <ImageIcon className="h-3.5 w-3.5" /> {imageFile ? "이미지 변경" : "이미지 선택"}
+          </button>
+        </div>
+      </div>
+
+      {/* 집행 기간 */}
+      <p className="sm:col-span-2 mt-1 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft flex items-center gap-1.5">
+        <CalendarRange className="h-3.5 w-3.5" /> 집행 기간
+      </p>
+      <div>
+        <label className="mb-1 block text-[11px] text-ink-soft">시작일</label>
+        <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm((p) => ({ ...p, startsAt: e.target.value }))} className={inp + " w-full"} />
+      </div>
+      <div>
+        <label className="mb-1 block text-[11px] text-ink-soft">종료일</label>
+        <input type="datetime-local" value={form.endsAt} onChange={(e) => setForm((p) => ({ ...p, endsAt: e.target.value }))} className={inp + " w-full"} />
+      </div>
+
+      {/* 광고주 / 결제 정보 */}
+      <p className="sm:col-span-2 mt-1 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft flex items-center gap-1.5">
+        <Building2 className="h-3.5 w-3.5" /> 광고주 정보
+      </p>
+      <input value={form.advertiserName} onChange={(e) => setForm((p) => ({ ...p, advertiserName: e.target.value }))} placeholder="업체명" className={inp} />
+      <input value={form.advertiserContact} onChange={(e) => setForm((p) => ({ ...p, advertiserContact: e.target.value }))} placeholder="담당자 연락처 (이름/전화/이메일)" className={inp} />
+
+      <p className="sm:col-span-2 mt-1 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft flex items-center gap-1.5">
+        <Banknote className="h-3.5 w-3.5" /> 결제 정보
+      </p>
+      <div>
+        <label className="mb-1 block text-[11px] text-ink-soft">광고비 (원)</label>
+        <input type="number" value={form.revenueAmount} onChange={(e) => setForm((p) => ({ ...p, revenueAmount: e.target.value }))} placeholder="0" className={inp + " w-full"} />
+      </div>
+      <div>
+        <label className="mb-1 block text-[11px] text-ink-soft">결제일</label>
+        <input type="date" value={form.paidAt} onChange={(e) => setForm((p) => ({ ...p, paidAt: e.target.value }))} className={inp + " w-full"} />
+      </div>
+    </div>
+  );
+}
+
+async function uploadAdImage(file: File): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+  const path = `${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from("ad-images").upload(path, file, { cacheControl: "3600", upsert: true });
+  if (error) throw error;
+  return supabase.storage.from("ad-images").getPublicUrl(path).data.publicUrl;
+}
+
+function adFormToPayload(form: AdForm, imageUrl?: string | null) {
+  return {
+    title: form.title.trim(),
+    description: form.description.trim(),
+    audience: form.audience,
+    placement: form.placement,
+    cta_label: form.ctaLabel.trim() || "자세히 보기",
+    cta_href: form.ctaHref.trim() || "/",
+    advertiser_name: form.advertiserName.trim() || null,
+    advertiser_contact: form.advertiserContact.trim() || null,
+    revenue_amount: form.revenueAmount ? Number(form.revenueAmount) : null,
+    paid_at: form.paidAt || null,
+    starts_at: form.startsAt || null,
+    ends_at: form.endsAt || null,
+    ...(imageUrl !== undefined ? { image_url: imageUrl } : {}),
+  };
+}
+
+function adToForm(ad: Ad): AdForm {
+  return {
+    title: ad.title,
+    description: ad.description,
+    audience: ad.audience,
+    placement: ad.placement,
+    ctaLabel: ad.cta_label,
+    ctaHref: ad.cta_href,
+    advertiserName: ad.advertiser_name ?? "",
+    advertiserContact: ad.advertiser_contact ?? "",
+    revenueAmount: ad.revenue_amount != null ? String(ad.revenue_amount) : "",
+    paidAt: ad.paid_at ? ad.paid_at.slice(0, 10) : "",
+    startsAt: ad.starts_at ? ad.starts_at.slice(0, 16) : "",
+    endsAt: ad.ends_at ? ad.ends_at.slice(0, 16) : "",
+  };
+}
 
 function AdsSection() {
   const [ads, setAds] = useState<Ad[]>([]);
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    audience: "all",
-    placement: "mobile_menu",
-    ctaLabel: "자세히 보기",
-    ctaHref: "/pricing",
-  });
+  const [form, setForm] = useState<AdForm>(EMPTY_AD_FORM);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // 수정 상태
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<AdForm>(EMPTY_AD_FORM);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editMsg, setEditMsg] = useState<string | null>(null);
+
   const load = () => {
     supabase
       .from("app_ads" as never)
-      .select("id,audience,placement,label,title,description,cta_label,cta_href,tone,is_active,image_url")
+      .select("id,audience,placement,label,title,description,cta_label,cta_href,tone,is_active,image_url,starts_at,ends_at,advertiser_name,advertiser_contact,revenue_amount,paid_at")
       .order("priority", { ascending: true })
       .then(({ data }) => setAds((data ?? []) as unknown as Ad[]));
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, []);
 
   const toggleActive = async (ad: Ad) => {
-    await supabase
-      .from("app_ads" as never)
-      .update({ is_active: !ad.is_active } as never)
-      .eq("id", ad.id);
+    await supabase.from("app_ads" as never).update({ is_active: !ad.is_active } as never).eq("id", ad.id);
     load();
   };
 
-  const pickImage = (file: File) => {
-    setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
+  const startEdit = (ad: Ad) => {
+    setEditingId(ad.id);
+    setEditForm(adToForm(ad));
+    setEditImageFile(null);
+    setEditImagePreview(ad.image_url);
+    setEditMsg(null);
+  };
+
+  const cancelEdit = () => { setEditingId(null); setEditMsg(null); };
+
+  const saveEdit = async (ad: Ad) => {
+    setEditBusy(true);
+    setEditMsg(null);
+    try {
+      let imageUrl: string | null | undefined = undefined;
+      if (editImageFile) imageUrl = await uploadAdImage(editImageFile);
+      const payload = adFormToPayload(editForm, imageUrl);
+      const { error } = await supabase.from("app_ads" as never).update(payload as never).eq("id", ad.id);
+      if (error) throw error;
+      setEditingId(null);
+      load();
+    } catch {
+      setEditMsg("저장에 실패했어요. 다시 시도해주세요.");
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   const addAd = async () => {
-    if (!form.title.trim()) {
-      setMsg("제목을 입력해주세요.");
-      return;
-    }
+    if (!form.title.trim()) { setMsg("제목을 입력해주세요."); return; }
     setBusy(true);
     setMsg(null);
     try {
       let imageUrl: string | null = null;
-      if (imageFile) {
-        const ext = imageFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        const path = `${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage
-          .from("ad-images")
-          .upload(path, imageFile, { cacheControl: "3600", upsert: true });
-        if (uploadError) throw uploadError;
-        imageUrl = supabase.storage.from("ad-images").getPublicUrl(path).data.publicUrl;
-      }
-      const { error } = await supabase.from("app_ads" as never).insert({
-        title: form.title.trim(),
-        description: form.description.trim(),
-        audience: form.audience,
-        placement: form.placement,
-        cta_label: form.ctaLabel.trim() || "자세히 보기",
-        cta_href: form.ctaHref.trim() || "/",
-        image_url: imageUrl,
-      } as never);
+      if (imageFile) imageUrl = await uploadAdImage(imageFile);
+      const { error } = await supabase.from("app_ads" as never).insert(adFormToPayload(form, imageUrl) as never);
       if (error) throw error;
-      setForm({ title: "", description: "", audience: "all", placement: "mobile_menu", ctaLabel: "자세히 보기", ctaHref: "/pricing" });
+      setForm(EMPTY_AD_FORM);
       setImageFile(null);
       setImagePreview(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -1094,41 +1391,101 @@ function AdsSection() {
     }
   };
 
+  const now = new Date();
+  const isLive = (ad: Ad) => {
+    if (!ad.is_active) return false;
+    if (ad.starts_at && new Date(ad.starts_at) > now) return false;
+    if (ad.ends_at && new Date(ad.ends_at) < now) return false;
+    return true;
+  };
+
   return (
     <Card title="광고 관리" icon={<Megaphone className="h-4 w-4" />}>
-      <p className="text-[11.5px] text-ink-soft">
-        활성/비활성 전환은 서비스 탭으로 돌아오면 곧바로 반영돼요. <span className="font-bold">노출 위치(placement)</span>에 따라 좌측 레일(left_rail) 또는 우측 모바일 메뉴(mobile_menu)에 표시돼요.
-      </p>
+      {/* 노출 위치 안내 */}
+      <div className="rounded-xl border border-border bg-surface-muted p-3 text-[11.5px] text-ink-soft space-y-1">
+        <p className="font-bold text-ink text-[12px]">광고 노출 위치 안내</p>
+        <p>• <span className="font-semibold">데스크톱 좌측 사이드바 (left_rail)</span>: PC 브라우저에서만 보이는 왼쪽 사이드바에 표시됩니다.</p>
+        <p>• <span className="font-semibold">모바일 우측 메뉴 (mobile_menu)</span>: 모바일에서 우상단 햄버거(≡) 버튼을 눌렀을 때 열리는 패널에 표시됩니다.</p>
+        <p className="text-amber-700 font-semibold">모바일에서 확인하려면 "모바일 우측 메뉴"로 설정하고 활성화해야 합니다.</p>
+      </div>
+
+      {/* 광고 목록 */}
       <ul className="mt-3 divide-y divide-border rounded-xl border border-border">
         {ads.map((ad) => (
-          <li key={ad.id} className="flex items-center gap-3 px-4 py-3">
-            {ad.image_url ? (
-              <img src={ad.image_url} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" />
-            ) : (
-              <span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground">
-                <ImageIcon className="h-4 w-4" />
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-primary/10 px-2 text-[10px] font-extrabold text-primary">
-                  {AD_AUDIENCE_LABEL[ad.audience] ?? ad.audience}
+          <li key={ad.id}>
+            <div className="flex items-center gap-3 px-4 py-3">
+              {ad.image_url ? (
+                <img src={ad.image_url} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" />
+              ) : (
+                <span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-surface-muted text-muted-foreground">
+                  <ImageIcon className="h-4 w-4" />
                 </span>
-                <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-surface-muted border border-border px-2 text-[10px] font-bold text-ink-soft">
-                  {ad.placement === "left_rail" ? "좌측 레일" : ad.placement === "mobile_menu" ? "모바일 메뉴" : ad.placement}
-                </span>
-                <p className="truncate text-[13px] font-black text-ink">{ad.title.replace(/\n/g, " ")}</p>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[10px] font-extrabold ${isLive(ad) ? "bg-green-100 text-green-700" : "bg-surface-muted border border-border text-ink-soft"}`}>
+                    {isLive(ad) ? "집행 중" : ad.is_active ? "활성(기간 외)" : "비활성"}
+                  </span>
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-primary/10 px-2 text-[10px] font-extrabold text-primary">
+                    {AD_AUDIENCE_LABEL[ad.audience] ?? ad.audience}
+                  </span>
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-surface-muted border border-border px-2 text-[10px] font-bold text-ink-soft">
+                    {placementLabel(ad.placement)}
+                  </span>
+                  <p className="truncate text-[13px] font-black text-ink">{ad.title.replace(/\n/g, " ")}</p>
+                </div>
+                <p className="truncate text-[11.5px] text-ink-soft">{ad.description}</p>
+                {(ad.advertiser_name || ad.starts_at) && (
+                  <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-ink-soft">
+                    {ad.advertiser_name && <span className="flex items-center gap-0.5"><Building2 className="h-3 w-3" />{ad.advertiser_name}</span>}
+                    {ad.revenue_amount != null && <span className="flex items-center gap-0.5"><Banknote className="h-3 w-3" />{ad.revenue_amount.toLocaleString()}원</span>}
+                    {ad.starts_at && <span className="flex items-center gap-0.5"><CalendarRange className="h-3 w-3" />{ad.starts_at.slice(0, 10)} ~ {ad.ends_at?.slice(0, 10) ?? "∞"}</span>}
+                  </div>
+                )}
               </div>
-              <p className="truncate text-[11.5px] text-ink-soft">{ad.description}</p>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  onClick={() => editingId === ad.id ? cancelEdit() : startEdit(ad)}
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-border-strong bg-white px-3 text-[11px] font-extrabold text-ink"
+                >
+                  {editingId === ad.id ? <ChevronUp className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
+                  {editingId === ad.id ? "닫기" : "수정"}
+                </button>
+                <button
+                  onClick={() => toggleActive(ad)}
+                  className={`h-8 rounded-full px-3 text-[11px] font-extrabold ${ad.is_active ? "bg-primary text-white" : "border border-border-strong bg-white text-ink-soft"}`}
+                >
+                  {ad.is_active ? "활성" : "비활성"}
+                </button>
+              </div>
             </div>
-            <button
-              onClick={() => toggleActive(ad)}
-              className={`shrink-0 h-8 rounded-full px-3 text-[11px] font-extrabold ${
-                ad.is_active ? "bg-primary text-white" : "border border-border-strong bg-white text-ink-soft"
-              }`}
-            >
-              {ad.is_active ? "활성" : "비활성"}
-            </button>
+
+            {/* 인라인 수정 폼 */}
+            {editingId === ad.id && (
+              <div className="border-t border-border bg-surface-muted/50 px-4 py-4">
+                <AdFormFields
+                  form={editForm}
+                  setForm={setEditForm}
+                  imageFile={editImageFile}
+                  imagePreview={editImagePreview}
+                  fileInputRef={editFileInputRef}
+                  onPickImage={(f) => { setEditImageFile(f); setEditImagePreview(URL.createObjectURL(f)); }}
+                />
+                {editMsg && <p className="mt-2 text-[12px] font-bold text-destructive">{editMsg}</p>}
+                <div className="mt-3 flex gap-2">
+                  <button
+                    onClick={() => saveEdit(ad)}
+                    disabled={editBusy}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-extrabold text-white disabled:opacity-40"
+                  >
+                    <Save className="h-3.5 w-3.5" /> {editBusy ? "저장 중..." : "저장"}
+                  </button>
+                  <button onClick={cancelEdit} className="inline-flex h-9 items-center rounded-full border border-border px-4 text-[12px] font-bold text-ink-soft">
+                    취소
+                  </button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
         {ads.length === 0 && (
@@ -1136,77 +1493,18 @@ function AdsSection() {
         )}
       </ul>
 
-      <p className="mt-4 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">새 광고 추가</p>
-      <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
-        <input
-          value={form.title}
-          onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-          placeholder="제목"
-          className="h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
-        />
-        <select
-          value={form.audience}
-          onChange={(e) => setForm((p) => ({ ...p, audience: e.target.value }))}
-          className="h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
-        >
-          <option value="all">대상: 전체</option>
-          <option value="student">대상: 회원</option>
-          <option value="trainer">대상: 트레이너</option>
-        </select>
-        <select
-          value={form.placement}
-          onChange={(e) => setForm((p) => ({ ...p, placement: e.target.value }))}
-          className="h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
-        >
-          <option value="mobile_menu">위치: 우측 모바일 메뉴</option>
-          <option value="left_rail">위치: 좌측 레일</option>
-        </select>
-        <input
-          value={form.description}
-          onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-          placeholder="내용"
-          className="sm:col-span-2 h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
-        />
-        <input
-          value={form.ctaLabel}
-          onChange={(e) => setForm((p) => ({ ...p, ctaLabel: e.target.value }))}
-          placeholder="버튼 텍스트"
-          className="h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
-        />
-        <input
-          value={form.ctaHref}
-          onChange={(e) => setForm((p) => ({ ...p, ctaHref: e.target.value }))}
-          placeholder="이동 경로 (예: /pricing)"
-          className="h-10 rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
+      {/* 새 광고 추가 */}
+      <p className="mt-5 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">새 광고 추가</p>
+      <div className="mt-2">
+        <AdFormFields
+          form={form}
+          setForm={setForm}
+          imageFile={imageFile}
+          imagePreview={imagePreview}
+          fileInputRef={fileInputRef}
+          onPickImage={(f) => { setImageFile(f); setImagePreview(URL.createObjectURL(f)); }}
         />
       </div>
-
-      <div className="mt-3 rounded-xl border border-dashed border-border-strong bg-surface-muted p-3.5">
-        <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-soft">배너 이미지 (선택)</p>
-        <p className="mt-0.5 text-[11px] text-ink-soft">{AD_IMAGE_RECOMMENDATION}</p>
-        <div className="mt-2 flex items-center gap-3">
-          {imagePreview && (
-            <img src={imagePreview} alt="" className="h-16 w-28 rounded-lg object-cover" />
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) pickImage(file);
-            }}
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-strong bg-white px-3.5 text-[12px] font-bold text-ink hover:bg-muted"
-          >
-            <ImageIcon className="h-3.5 w-3.5" /> {imageFile ? "이미지 변경" : "이미지 선택"}
-          </button>
-        </div>
-      </div>
-
       {msg && <p className="mt-2 text-[12px] font-bold text-destructive">{msg}</p>}
       <button
         onClick={addAd}

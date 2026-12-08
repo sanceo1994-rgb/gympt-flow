@@ -70,3 +70,17 @@ export function nextPlan(current: SubscriptionPlan): SubscriptionPlan | null {
 export function annualPrice(monthlyPrice: number): number {
   return Math.round(monthlyPrice * 12 * 0.7);
 }
+
+export function planBadgeClasses(id: string | null | undefined): string {
+  switch (id) {
+    case "mini":
+      return "border-sky-200 bg-sky-50 text-sky-700";
+    case "basic":
+      return "border-amber-200 bg-amber-50 text-amber-700";
+    case "pro":
+      return "border-violet-200 bg-violet-50 text-violet-700";
+    case "free":
+    default:
+      return "border-zinc-200 bg-zinc-50 text-zinc-600";
+  }
+}

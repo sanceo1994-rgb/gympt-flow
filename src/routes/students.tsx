@@ -12,6 +12,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import type { KeyboardEvent, ReactNode } from "react";
 import {
   Sheet,
   SheetContent,
@@ -42,11 +43,11 @@ export const Route = createFileRoute("/students")({
   component: StudentsPage,
 });
 
-type Status = "unregistered" | "member" | "ended";
+type Status = "ot" | "member" | "ended";
 const STATUS_LABEL: Record<Status, string> = {
-  unregistered: "미가입",
-  member: "PT 중",
-  ended: "종료",
+  ot: "OT 회원",
+  member: "PT 회원",
+  ended: "PT 만료",
 };
 
 type Student = {
@@ -58,6 +59,7 @@ type Student = {
   remaining: number;
   total: number;
   status: Status;
+  signedUp: boolean;
   memo: string;
 };
 
@@ -65,6 +67,7 @@ type SortKey = keyof Pick<Student, "name" | "phone" | "remaining" | "status">;
 type DraftRow = {
   name: string;
   phone: string;
+  memberType: "ot" | "pt";
   remaining: string;
   total: string;
   memo: string;
@@ -73,18 +76,29 @@ type DraftRow = {
 const emptyRow = (): DraftRow => ({
   name: "",
   phone: "",
+  memberType: "pt",
   remaining: "10",
   total: "10",
   memo: "",
 });
 
-function deriveStatus(signedUp: boolean, remaining: number): Status {
-  if (!signedUp) return "unregistered";
+function deriveStatus(remaining: number, total: number, memo = ""): Status {
+  if (memo.includes("[OT]") || (remaining <= 0 && total <= 0)) return "ot";
   return remaining > 0 ? "member" : "ended";
+}
+
+function stripMemberTypeTag(memo: string) {
+  return memo.replace(/^\[(OT|PT)\]\s*/i, "");
+}
+
+function memoWithMemberType(type: DraftRow["memberType"], memo: string) {
+  const clean = stripMemberTypeTag(memo).trim();
+  return clean ? `[${type.toUpperCase()}] ${clean}` : `[${type.toUpperCase()}]`;
 }
 
 function normalizeRosterRow(row: Record<string, unknown>): Student {
   const remaining = Number(row.remaining_sessions ?? 0);
+  const total = Number(row.total_sessions ?? 0);
   const signedUp = row.student_user_id != null;
   return {
     id: String(row.id),
@@ -95,9 +109,10 @@ function normalizeRosterRow(row: Record<string, unknown>): Student {
       .slice(2, 10)
       .replace(/-/g, "."),
     remaining,
-    total: Number(row.total_sessions ?? 0),
-    status: deriveStatus(signedUp, remaining),
-    memo: String(row.memo ?? ""),
+    total,
+    status: deriveStatus(remaining, total, String(row.memo ?? "")),
+    signedUp,
+    memo: stripMemberTypeTag(String(row.memo ?? "")),
   };
 }
 
@@ -213,6 +228,60 @@ function StudentsPage() {
     });
   };
 
+  const updateMemberType = (i: number, memberType: DraftRow["memberType"]) => {
+    setRows((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== i) return row;
+        if (memberType === "ot") {
+          return { ...row, memberType, remaining: "0", total: "0" };
+        }
+        return {
+          ...row,
+          memberType,
+          remaining: Number(row.remaining) > 0 ? row.remaining : "10",
+          total: Number(row.total) > 0 ? row.total : "10",
+        };
+      }),
+    );
+  };
+
+  const focusStudentCell = (row: number, col: number) => {
+    const next = document.querySelector<HTMLElement>(
+      `[data-student-cell="${row}:${col}"]`,
+    );
+    next?.focus();
+    if (next instanceof HTMLInputElement) next.select();
+  };
+
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    const position = target.dataset.studentCell;
+    if (!position) return;
+
+    const [row, col] = position.split(":").map(Number);
+    const maxCol = 5;
+    let nextRow = row;
+    let nextCol = col;
+
+    if (event.key === "ArrowRight" || event.key === "Enter") nextCol += 1;
+    else if (event.key === "ArrowLeft") nextCol -= 1;
+    else if (event.key === "ArrowDown") nextRow += 1;
+    else if (event.key === "ArrowUp") nextRow -= 1;
+    else return;
+
+    if (nextCol > maxCol) {
+      nextRow += 1;
+      nextCol = 0;
+    }
+    if (nextCol < 0) {
+      nextRow -= 1;
+      nextCol = maxCol;
+    }
+    if (nextRow < 0) return;
+    event.preventDefault();
+    requestAnimationFrame(() => focusStudentCell(nextRow, nextCol));
+  };
+
   const submitBulk = async () => {
     if (!trainerId || validCount === 0) return;
     const incomingActiveCount = validRows.filter((row) => (Number(row.remaining) || 0) > 0).length;
@@ -228,7 +297,7 @@ function StudentsPage() {
       student_phone: formatPhoneNumber(r.phone),
       remaining_sessions: Number(r.remaining) || 0,
       total_sessions: Number(r.total) || 0,
-      memo: r.memo.trim() || null,
+      memo: memoWithMemberType(r.memberType, r.memo),
     }));
 
     const { error: insertError } = await supabase
@@ -305,6 +374,7 @@ function StudentsPage() {
     setEditDraft({
       name: student.name,
       phone: student.phone,
+      memberType: student.status === "ot" ? "ot" : "pt",
       remaining: String(student.remaining),
       total: String(student.total),
       memo: student.memo,
@@ -318,7 +388,7 @@ function StudentsPage() {
       student_phone: formatPhoneNumber(editDraft.phone),
       remaining_sessions: Number(editDraft.remaining) || 0,
       total_sessions: Number(editDraft.total) || 0,
-      memo: editDraft.memo.trim() || null,
+      memo: memoWithMemberType(editDraft.memberType, editDraft.memo),
     };
     const { error: updateError } = await supabase
       .from("student_rosters" as never)
@@ -338,8 +408,12 @@ function StudentsPage() {
               phone: patch.student_phone,
               remaining: patch.remaining_sessions,
               total: patch.total_sessions,
-              memo: patch.memo ?? "",
-              status: deriveStatus(student.status !== "unregistered", patch.remaining_sessions),
+              memo: stripMemberTypeTag(patch.memo),
+              status: deriveStatus(
+                patch.remaining_sessions,
+                patch.total_sessions,
+                patch.memo ?? "",
+              ),
             }
           : student,
       ),
@@ -445,6 +519,10 @@ function StudentsPage() {
                   >
                     {STATUS_LABEL[s.status]}
                   </span>
+                  <p className="mt-1 text-[10.5px] font-bold text-ink-soft/70">
+                    {s.signedUp ? "가입 완료" : "미가입"} ·{" "}
+                    {s.status === "member" ? "만료 전" : s.status === "ended" ? "만료" : "PT 전환 전"}
+                  </p>
                 </td>
                 <td className="px-4 py-3 text-center text-ink-soft text-[12.5px]">
                   {s.memo || "-"}
@@ -525,6 +603,10 @@ function StudentsPage() {
                 {STATUS_LABEL[s.status]}
               </span>
             </div>
+            <p className="mt-1 text-[10.5px] font-bold text-ink-soft/70">
+              {s.signedUp ? "가입 완료" : "미가입"} ·{" "}
+              {s.status === "member" ? "만료 전" : s.status === "ended" ? "만료" : "PT 전환 전"}
+            </p>
             {s.memo && <p className="mt-1.5 text-[12px] text-ink-soft line-clamp-2">{s.memo}</p>}
           </div>
         ))}
@@ -544,53 +626,113 @@ function StudentsPage() {
             </SheetDescription>
           </SheetHeader>
 
-          <div className="mt-5 grid gap-3">
-            {rows.map((r, i) => (
-              <div key={i} className="rounded-2xl border border-border p-3 bg-white">
-                <div className="grid md:grid-cols-[1fr_1.15fr_80px_80px_1.4fr_32px] gap-2 items-end">
-                  <Field label="이름">
-                    <Cell
-                      value={r.name}
-                      onChange={(v) => updateRow(i, { name: v })}
-                      placeholder="김학생"
-                    />
-                  </Field>
-                  <Field label="전화번호">
-                    <Cell
-                      value={r.phone}
-                      onChange={(v) => updateRow(i, { phone: formatPhoneNumber(v) })}
-                      placeholder="010-0000-0000"
-                      inputMode="numeric"
-                    />
-                  </Field>
-                  <Field label="잔여">
-                    <Cell
-                      value={r.remaining}
-                      onChange={(v) => updateRow(i, { remaining: v })}
-                      center
-                    />
-                  </Field>
-                  <Field label="총">
-                    <Cell value={r.total} onChange={(v) => updateRow(i, { total: v })} center />
-                  </Field>
-                  <Field label="메모">
-                    <Cell
-                      value={r.memo}
-                      onChange={(v) => updateRow(i, { memo: v })}
-                      placeholder="목표 / 특이사항"
-                    />
-                  </Field>
-                  <button
-                    onClick={() => setRows((prev) => prev.filter((_, idx) => idx !== i))}
-                    className="h-9 w-9 grid place-items-center rounded-md text-ink-soft hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <div className="mt-5 overflow-x-auto rounded-[8px] border border-border bg-white">
+            <div className="grid min-w-[900px] grid-cols-[44px_minmax(120px,1fr)_minmax(150px,1.1fr)_104px_76px_76px_minmax(150px,1.25fr)_96px_40px] bg-surface-muted text-center text-[11px] font-black uppercase tracking-wider text-ink-soft">
+              <div className="border-r border-border px-2 py-2">#</div>
+              <div className="border-r border-border px-2 py-2">이름</div>
+              <div className="border-r border-border px-2 py-2">휴대폰</div>
+              <div className="border-r border-border px-2 py-2">유형</div>
+              <div className="border-r border-border px-2 py-2">잔여</div>
+              <div className="border-r border-border px-2 py-2">총</div>
+              <div className="border-r border-border px-2 py-2">메모</div>
+              <div className="border-r border-border px-2 py-2">상태</div>
+              <div className="px-2 py-2" />
+            </div>
 
+            <div onKeyDown={handleGridKeyDown}>
+              {rows.map((r, i) => {
+                const ptExpired = r.memberType === "pt" && Number(r.remaining) <= 0;
+                return (
+                  <div
+                    key={i}
+                    className="grid min-w-[900px] grid-cols-[44px_minmax(120px,1fr)_minmax(150px,1.1fr)_104px_76px_76px_minmax(150px,1.25fr)_96px_40px] border-t border-border text-[12.5px]"
+                  >
+                    <div className="grid place-items-center border-r border-border bg-surface-muted/45 font-bold text-ink-soft">
+                      {i + 1}
+                    </div>
+                    <GridCell>
+                      <Cell
+                        value={r.name}
+                        onChange={(v) => updateRow(i, { name: v })}
+                        placeholder="김학생"
+                        rowIndex={i}
+                        colIndex={0}
+                      />
+                    </GridCell>
+                    <GridCell>
+                      <Cell
+                        value={r.phone}
+                        onChange={(v) => updateRow(i, { phone: formatPhoneNumber(v) })}
+                        placeholder="010-0000-0000"
+                        inputMode="numeric"
+                        rowIndex={i}
+                        colIndex={1}
+                      />
+                    </GridCell>
+                    <GridCell>
+                      <select
+                        value={r.memberType}
+                        onChange={(event) =>
+                          updateMemberType(i, event.target.value as DraftRow["memberType"])
+                        }
+                        data-student-cell={`${i}:2`}
+                        className="h-9 w-full rounded-none border-0 bg-transparent px-2 text-center text-[12px] font-black text-ink outline-none focus:bg-white"
+                      >
+                        <option value="ot">OT</option>
+                        <option value="pt">PT</option>
+                      </select>
+                    </GridCell>
+                    <GridCell>
+                      <Cell
+                        value={r.remaining}
+                        onChange={(v) => updateRow(i, { remaining: v })}
+                        center
+                        inputMode="numeric"
+                        rowIndex={i}
+                        colIndex={3}
+                      />
+                    </GridCell>
+                    <GridCell>
+                      <Cell
+                        value={r.total}
+                        onChange={(v) => updateRow(i, { total: v })}
+                        center
+                        inputMode="numeric"
+                        rowIndex={i}
+                        colIndex={4}
+                      />
+                    </GridCell>
+                    <GridCell>
+                      <Cell
+                        value={r.memo}
+                        onChange={(v) => updateRow(i, { memo: v })}
+                        placeholder="목표 / 특이사항"
+                        rowIndex={i}
+                        colIndex={5}
+                      />
+                    </GridCell>
+                    <div className="flex flex-col justify-center border-r border-border px-2 text-center leading-tight">
+                      <span className="text-[10.5px] font-bold text-ink-soft">가입 전</span>
+                      <span
+                        className={`mt-0.5 text-[10px] font-bold ${
+                          ptExpired ? "text-destructive/70" : "text-ink-soft/70"
+                        }`}
+                      >
+                        {r.memberType === "ot" ? "PT 전환 전" : ptExpired ? "PT 만료" : "PT 진행"}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => setRows((prev) => prev.filter((_, idx) => idx !== i))}
+                      className="grid place-items-center text-ink-soft hover:bg-destructive/10 hover:text-destructive"
+                      title="행 삭제"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
           <div className="mt-4 flex items-center justify-between">
             <button
               onClick={() => setRows((p) => [...p, emptyRow()])}
@@ -794,12 +936,16 @@ function Cell({
   placeholder,
   center,
   inputMode,
+  rowIndex,
+  colIndex,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   center?: boolean;
   inputMode?: "numeric";
+  rowIndex?: number;
+  colIndex?: number;
 }) {
   return (
     <input
@@ -807,12 +953,19 @@ function Cell({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       inputMode={inputMode}
-      className={`h-9 w-full px-2 rounded-md bg-transparent border border-border focus:bg-white focus:border-ink outline-none text-[12.5px] font-semibold text-ink ${center ? "text-center tabular-nums" : ""}`}
+      data-student-cell={
+        rowIndex === undefined || colIndex === undefined ? undefined : `${rowIndex}:${colIndex}`
+      }
+      className={`h-9 w-full rounded-none border-0 bg-transparent px-2 outline-none focus:bg-white text-[12.5px] font-semibold text-ink ${center ? "text-center tabular-nums" : ""}`}
     />
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function GridCell({ children }: { children: ReactNode }) {
+  return <div className="border-r border-border">{children}</div>;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block">
       <span className="block text-[10.5px] font-bold uppercase tracking-wider text-ink-soft mb-0.5">

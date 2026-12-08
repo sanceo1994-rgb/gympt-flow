@@ -12,6 +12,27 @@ npm run db:status
 Read existing uncommitted work before editing. Never reset, overwrite, or delete
 another agent's changes just because they are uncommitted.
 
+## Work in progress (updated 2026-12-08)
+
+- Development moves to another PC. Setup steps: `docs/NEW_PC_SETUP.md`. Work in
+  `C:\dev\gympt-flow` on branch `test1`; the old OneDrive copy is abandoned.
+- **Domain**: `pickgympt.kr` was bought. Code fallbacks and the support address
+  use it. Vercel domain/DNS, Supabase Auth URLs and the Kakao web domain are
+  dashboard steps for the owner; whether they were done is unconfirmed.
+- **Dev/prod database split**: proposed, not finally confirmed by the owner.
+  `symnrjcgtltcgizwbaax` is dev. `fgmnwsaecuuwylstlkcs` (`gympt-flow-prod`) was
+  created 2026-07-15 and no migrations have been applied to it.
+- **Do not replay `supabase/migrations/` onto prod as is.** No migration creates
+  `trainer_profiles`, which 13 migrations and the app use (see the drift section
+  below), and `20260618190000` seeds test accounts. Build a schema-only baseline
+  from the live dev schema first. A dry run does not detect this.
+- **Scheduling prototypes**: `/test` (member status: regular 50 min, OT 20 min,
+  10-minute starts) and `/test1` (minute adjustment at confirmation) are
+  in-memory demos, not connected to the database. Proposed real design: keep
+  `time_slots` hourly, add `pt_sessions.duration_minutes` and an overlap
+  exclusion constraint.
+- The build passes; `npx tsc --noEmit` reports 20 errors at this checkpoint.
+
 ## Current database state
 
 - Linked Supabase project: `symnrjcgtltcgizwbaax`
@@ -20,7 +41,17 @@ another agent's changes just because they are uncommitted.
   `20260512065037` through `20260622015032`; the workflow reports no unexplained
   historical migration gap.
 - Remote migration history currently matches local through
-  `20260630153508_restore_signup_role_provisioning.sql`.
+  `20260701145309_add_ad_business_fields.sql` (checked 2026-12-08).
+- `20260630160432` keeps annual billing at 30% off and adds the next referral
+  discount layer: `subscription_discounts`, `validate_referral_code(...)`, and
+  `calculate_trainer_subscription_price(...)`. The pricing RPC applies annual
+  30%, active referred-signup/reward discounts, and a minimum paid amount of
+  1,000 KRW for paid plans.
+- `20260630154744`, `20260630155322`, and `20260630155558` add trainer billing
+  and referral foundations: `trainer_subscriptions`, `trainer_billing_events`,
+  unique per-trainer `trainer_referral_codes`, `trainer_referrals`, RPCs for
+  owned plan changes and referral claims, signup-trigger referral recording,
+  and nonblocking behavior for invalid optional invite codes.
 - `20260630153508` restores the combined `handle_new_user()` signup trigger.
   `20260628154817` had accidentally replaced it with profile/avatar-only logic,
   so email signups after that point could have auth metadata role `trainer`

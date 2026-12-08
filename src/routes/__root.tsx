@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -16,8 +17,10 @@ const SupportFab = lazy(() => import("@/components/SupportFab").then((m) => ({ d
 
 function FloatingTools() {
   const [mounted, setMounted] = useState(false);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
+  if (pathname.startsWith("/admin")) return null;
   return (
     <Suspense fallback={null}>
       <SupportFab />

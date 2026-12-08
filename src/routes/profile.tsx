@@ -41,6 +41,7 @@ import { formatPhoneNumber } from "@/lib/phone";
 import { TrainerRankBadge } from "@/components/TrainerRankBadge";
 import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
+import { SUBSCRIPTION_PLANS, planBadgeClasses, planById, type PlanId } from "@/lib/subscription-plans";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({ meta: [{ title: "내 정보 — 픽짐피티" }] }),
@@ -62,6 +63,50 @@ type WeeklySession = {
 type PointsSummary = {
   total: number;
   week: number;
+};
+
+type TrainerSubscriptionRow = {
+  id: string;
+  plan_id: string;
+  status: string;
+  billing_interval: string;
+  current_period_end: string | null;
+  trial_ends_at: string | null;
+  cancel_at_period_end: boolean;
+  provider: string | null;
+};
+
+type TrainerBillingEventRow = {
+  id: string;
+  event_type: string;
+  status: string;
+  title: string;
+  amount: number;
+  currency: string;
+  occurred_at: string;
+  payment_method_label: string | null;
+};
+
+type TrainerReferralCodeRow = {
+  id: string;
+  code: string;
+};
+
+type TrainerReferralRow = {
+  id: string;
+  status: string;
+  reward_weeks_referrer: number;
+  created_at: string;
+};
+
+type PriceQuote = {
+  original_amount: number;
+  annual_discount_amount: number;
+  referral_discount_amount: number;
+  discount_amount: number;
+  final_amount: number;
+  active_referral_count: number;
+  referred_signup_discount_amount: number;
 };
 
 type PendingRequest = {
@@ -105,6 +150,15 @@ function formatLocalDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
     date.getDate(),
   ).padStart(2, "0")}`;
+}
+
+function formatKoreanDate(value: string | null | undefined) {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("ko-KR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
 }
 
 function makeWeekSlotDate(weekStart: Date, dayOfWeek: number, hour: number) {
@@ -234,65 +288,60 @@ function ProfilePage() {
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [trainerWeekOffset, setTrainerWeekOffset] = useState(0);
 
-  // Trainer-only mock state
-  const inviteCode = "PGPT-" + (name || "JAEHYUN").slice(0, 4).toUpperCase() + "-7K2";
-  const invitedCount = 3;
-  const bonusWeeks = invitedCount; // 1주 per invite
-
-  // Subscription / 알림톡
   const [planOpen, setPlanOpen] = useState(false);
   const [alimOpen, setAlimOpen] = useState(false);
-  const [currentPlan, setCurrentPlan] = useState<"basic" | "pro" | "premium">("pro");
-  const [alimUsed] = useState(387);
-  const [alimTotal, setAlimTotal] = useState(600);
+  const [currentPlan, setCurrentPlan] = useState<PlanId>("free");
+  const [subscription, setSubscription] = useState<TrainerSubscriptionRow | null>(null);
+  const [billingEvents, setBillingEvents] = useState<TrainerBillingEventRow[]>([]);
+  const [referralCode, setReferralCode] = useState<TrainerReferralCodeRow | null>(null);
+  const [referrals, setReferrals] = useState<TrainerReferralRow[]>([]);
+  const [priceQuote, setPriceQuote] = useState<PriceQuote | null>(null);
+  const [alimUsed] = useState(0);
   const [historyToast, setHistoryToast] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-
-  const PLANS = [
-    {
-      id: "basic" as const,
-      name: "Basic",
-      price: 19000,
-      students: 20,
-      alim: 300,
-      perks: ["기본 일정 조율", "학생 20명까지"],
-    },
-    {
-      id: "pro" as const,
-      name: "Pro",
-      price: 39000,
-      students: 40,
-      alim: 600,
-      perks: ["인기 트레이너 노출", "학생 40명까지", "알림톡 600건"],
-    },
-    {
-      id: "premium" as const,
-      name: "Premium",
-      price: 79000,
-      students: 100,
-      alim: 1500,
-      perks: ["전담 매니저", "학생 100명까지", "알림톡 1,500건"],
-    },
-  ];
+  const plan = planById(currentPlan);
+  const alimTotal = plan.monthlyAlimtalkLimit;
+  const bonusWeeks = referrals.reduce((sum, referral) => sum + (referral.reward_weeks_referrer ?? 0), 0);
+  const totalPaid = billingEvents
+    .filter((event) => event.status === "succeeded")
+    .reduce((sum, event) => sum + Math.max(0, event.amount ?? 0), 0);
+  const billingInterval = subscription?.billing_interval === "annual" ? "annual" : "monthly";
   const ALIM_PACKS = [
     { qty: 100, price: 5000 },
     { qty: 500, price: 19000, badge: "인기" },
     { qty: 1000, price: 35000, badge: "최대 할인" },
   ];
-  const PAYMENTS = [
-    { date: "2026.05.10", method: "신한카드 ****7821", item: "Pro 월 구독", amount: 39000 },
-    { date: "2026.04.10", method: "신한카드 ****7821", item: "Pro 월 구독", amount: 39000 },
-    { date: "2026.03.28", method: "신한카드 ****7821", item: "알림톡 500건 추가", amount: 19000 },
-    { date: "2026.03.10", method: "신한카드 ****7821", item: "Pro 월 구독", amount: 39000 },
-    { date: "2026.02.10", method: "신한카드 ****7821", item: "Basic 월 구독", amount: 19000 },
-  ];
-  const plan = PLANS.find((p) => p.id === currentPlan)!;
 
   useEffect(() => {
     setName(meta.name ?? "");
     setEmail(user?.email ?? "");
     setPhone(meta.phone ? formatPhoneNumber(meta.phone) : "");
   }, [user]);
+
+  useEffect(() => {
+    if (!trainerId || currentPlan === "free") {
+      setPriceQuote(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .rpc(
+        "calculate_trainer_subscription_price" as never,
+        {
+          p_trainer_id: trainerId,
+          p_plan_id: currentPlan,
+          p_billing_interval: billingInterval,
+        } as never,
+      )
+      .then(({ data }) => {
+        if (cancelled) return;
+        const quote = Array.isArray(data) ? data[0] : data;
+        setPriceQuote((quote as PriceQuote | null) ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trainerId, currentPlan, billingInterval]);
 
   useEffect(() => {
     if (!user) return;
@@ -352,7 +401,7 @@ function ProfilePage() {
 
       const { data: trainerRow } = await supabase
         .from("trainers")
-        .select("id,name,gym,intro,onboarding_seen")
+        .select("id,name,gym,intro,onboarding_seen,subscription_plan")
         .eq("user_id", user.id)
         .maybeSingle();
 
@@ -360,6 +409,7 @@ function ProfilePage() {
         setTrainerId(trainerRow.id);
         setRole("trainer");
         setAssignedTrainer(null);
+        setCurrentPlan(planById(trainerRow.subscription_plan).id);
         setName(pickDisplayName(trainerRow.name, meta.name, user.email?.split("@")[0]) ?? "");
         setPhone("");
         setGym(trainerRow.gym ?? "");
@@ -367,6 +417,55 @@ function ProfilePage() {
         if (!(trainerRow.onboarding_seen ?? []).includes("profile")) setShowOnboardingTour(true);
         setRecentSession(null);
         setRecentHistory([]);
+        const [
+          subscriptionResult,
+          billingResult,
+          referralCodeResult,
+          referralsResult,
+        ] = await Promise.all([
+          supabase
+            .from("trainer_subscriptions" as never)
+            .select("id,plan_id,status,billing_interval,current_period_end,trial_ends_at,cancel_at_period_end,provider")
+            .eq("trainer_id", trainerRow.id)
+            .maybeSingle(),
+          supabase
+            .from("trainer_billing_events" as never)
+            .select("id,event_type,status,title,amount,currency,occurred_at,payment_method_label")
+            .eq("trainer_id", trainerRow.id)
+            .order("occurred_at", { ascending: false })
+            .limit(12),
+          supabase
+            .from("trainer_referral_codes" as never)
+            .select("id,code")
+            .eq("trainer_id", trainerRow.id)
+            .eq("is_active", true)
+            .maybeSingle(),
+          supabase
+            .from("trainer_referrals" as never)
+            .select("id,status,reward_weeks_referrer,created_at")
+            .eq("referrer_trainer_id", trainerRow.id)
+            .order("created_at", { ascending: false }),
+        ]);
+
+        const loadedSubscription = subscriptionResult.data as TrainerSubscriptionRow | null;
+        if (!cancelled) {
+          setSubscription(loadedSubscription);
+          setCurrentPlan(planById(loadedSubscription?.plan_id ?? trainerRow.subscription_plan).id);
+          setBillingEvents((billingResult.data ?? []) as unknown as TrainerBillingEventRow[]);
+          setReferrals((referralsResult.data ?? []) as unknown as TrainerReferralRow[]);
+        }
+
+        const loadedReferralCode = referralCodeResult.data as TrainerReferralCodeRow | null;
+        if (!cancelled && loadedReferralCode) {
+          setReferralCode(loadedReferralCode);
+        } else if (!cancelled) {
+          const { data: ensuredCode } = await supabase.rpc(
+            "ensure_trainer_referral_code" as never,
+            { p_trainer_id: trainerRow.id } as never,
+          );
+          if (!cancelled) setReferralCode(ensuredCode as TrainerReferralCodeRow | null);
+        }
+
         const { data: scheduleTrainer } = await supabase
           .from("trainer_profiles")
           .select("id")
@@ -739,12 +838,38 @@ function ProfilePage() {
 
 
   const copyInvite = () => {
+    const code = referralCode?.code;
+    if (!code) {
+      setHistoryToast("초대 코드가 아직 준비되지 않았어요");
+      setTimeout(() => setHistoryToast(null), 1800);
+      return;
+    }
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://pickgympt.kr";
+    const inviteLink = `${origin}/login?invite=${encodeURIComponent(code)}`;
     try {
-      navigator.clipboard.writeText(inviteCode);
+      navigator.clipboard.writeText(inviteLink);
     } catch {}
     trackEvent("Referral Link Copied", { source: "profile" });
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const changePlan = async (nextPlanId: PlanId) => {
+    if (!trainerId) return;
+    const next = planById(nextPlanId);
+    setCurrentPlan(next.id);
+    setPlanOpen(false);
+    const { data, error } = await supabase.rpc(
+      "set_trainer_subscription_plan" as never,
+      { p_trainer_id: trainerId, p_plan_id: next.id } as never,
+    );
+    if (error) {
+      setHistoryToast("요금제 변경에 실패했어요. 잠시 후 다시 시도해주세요");
+    } else {
+      setSubscription(data as TrainerSubscriptionRow);
+      setHistoryToast(`${next.name} 요금제로 변경되었어요`);
+    }
+    setTimeout(() => setHistoryToast(null), 2200);
   };
 
   return (
@@ -965,12 +1090,12 @@ function ProfilePage() {
                     구독
                   </p>
                   <h3 className="text-[16px] font-black text-ink leading-tight truncate">
-                    픽짐피티 {plan.name} · 월 {plan.price.toLocaleString()}원
+                    픽짐피티 {plan.name} · 월 {plan.monthlyPrice.toLocaleString()}원
                   </h3>
                 </div>
               </div>
               <span className="shrink-0 inline-flex items-center px-2 h-6 rounded-full bg-primary/10 text-primary text-[10.5px] font-extrabold">
-                자동결제 · 신한 ****7821
+                {subscription?.status === "active" ? "구독 활성" : "구독 상태 확인 중"}
               </span>
             </div>
 
@@ -982,12 +1107,20 @@ function ProfilePage() {
                 <ul className="space-y-2.5">
                   <BillingRow
                     label="포함 한도"
-                    value={`학생 ${plan.students}명 · 알림톡 ${plan.alim.toLocaleString()}건`}
+                    value={`학생 ${plan.activeStudentLimit}명 · 알림톡 ${plan.monthlyAlimtalkLimit.toLocaleString()}건`}
                   />
-                  <BillingRow label="다음 결제일" value="2026.06.10" />
+                  <BillingRow label="다음 결제일" value={formatKoreanDate(subscription?.current_period_end)} />
                   <BillingRow
                     label="누적 결제"
-                    value={`${PAYMENTS.reduce((s, p) => s + p.amount, 0).toLocaleString()}원`}
+                    value={`${totalPaid.toLocaleString()}원`}
+                  />
+                  <BillingRow
+                    label="이번 달 할인 예정액"
+                    value={`${(priceQuote?.discount_amount ?? 0).toLocaleString()}원`}
+                  />
+                  <BillingRow
+                    label="다음 결제 예정금액"
+                    value={`${(priceQuote?.final_amount ?? (currentPlan === "free" ? 0 : plan.monthlyPrice)).toLocaleString()}원`}
                   />
                 </ul>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -1041,7 +1174,7 @@ function ProfilePage() {
                     />
                   </div>
                   <p className="mt-2 text-[11px] text-ink-soft leading-relaxed">
-                    매월 1일 {plan.alim.toLocaleString()}건 자동 충전.
+                    매월 1일 {plan.monthlyAlimtalkLimit.toLocaleString()}건 자동 충전.
                   </p>
                 </div>
               </div>
@@ -1054,7 +1187,7 @@ function ProfilePage() {
               >
                 <span className="inline-flex items-center gap-2 text-[12.5px] font-extrabold text-ink">
                   <Receipt className="h-4 w-4" /> 결제 내역 보기
-                  <span className="text-[11px] font-bold text-ink-soft">({PAYMENTS.length}건)</span>
+                  <span className="text-[11px] font-bold text-ink-soft">({billingEvents.length}건)</span>
                 </span>
                 <span
                   className={`text-ink-soft text-[11px] font-bold transition-transform ${historyOpen ? "rotate-180" : ""}`}
@@ -1064,12 +1197,17 @@ function ProfilePage() {
               </button>
               {historyOpen && (
                 <ul className="mt-2 divide-y divide-border rounded-xl border border-border bg-white animate-in fade-in slide-in-from-top-1">
-                  {PAYMENTS.map((p, i) => (
-                    <li key={i} className="py-3 px-4 flex items-center justify-between gap-3">
+                  {billingEvents.length === 0 && (
+                    <li className="py-5 px-4 text-[12.5px] font-semibold text-ink-soft">
+                      아직 결제 내역이 없어요. 실제 결제가 붙으면 이 영역에 영수증 이벤트가 쌓입니다.
+                    </li>
+                  )}
+                  {billingEvents.map((p) => (
+                    <li key={p.id} className="py-3 px-4 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-[13px] font-extrabold text-ink truncate">{p.item}</p>
+                        <p className="text-[13px] font-extrabold text-ink truncate">{p.title}</p>
                         <p className="text-[11.5px] text-ink-soft truncate">
-                          {p.date} · {p.method}
+                          {formatKoreanDate(p.occurred_at)} · {p.payment_method_label ?? p.status}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
@@ -1111,7 +1249,7 @@ function ProfilePage() {
                 내 초대 코드
               </span>
               <code className="flex-1 text-[14px] font-black text-ink tabular-nums truncate">
-                {inviteCode}
+                {referralCode?.code ?? "발급 중..."}
               </code>
               <button
                 onClick={copyInvite}
@@ -1124,13 +1262,13 @@ function ProfilePage() {
             <div className="mt-4 grid grid-cols-2 gap-2">
               <StatBox
                 icon={<Sparkles className="h-3.5 w-3.5" />}
-                label="내가 초대한 사람"
-                value={`${invitedCount}명`}
+                label="활성 추천"
+                value={`${priceQuote?.active_referral_count ?? 0}명`}
               />
               <StatBox
                 icon={<CalendarClock className="h-3.5 w-3.5" />}
-                label="받은 추가 시간"
-                value={`+${bonusWeeks}주`}
+                label="이번 달 할인"
+                value={`${(priceQuote?.referral_discount_amount ?? bonusWeeks * 1000).toLocaleString()}원`}
                 accent
               />
             </div>
@@ -1157,33 +1295,33 @@ function ProfilePage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid sm:grid-cols-3 gap-3 mt-2">
-            {PLANS.map((p) => {
+            {SUBSCRIPTION_PLANS.map((p) => {
               const active = p.id === currentPlan;
               return (
                 <button
                   key={p.id}
-                  onClick={() => {
-                    setCurrentPlan(p.id);
-                    setAlimTotal(p.alim);
-                    setPlanOpen(false);
-                    setHistoryToast(`${p.name} 요금제로 변경되었어요`);
-                    setTimeout(() => setHistoryToast(null), 2200);
-                  }}
+                  onClick={() => void changePlan(p.id)}
                   className={`text-left rounded-2xl border p-4 transition ${active ? "border-primary bg-primary/[0.04] ring-2 ring-primary/30" : "border-border bg-white hover:border-ink"}`}
                 >
                   <div className="flex items-center justify-between">
                     <p className="text-[13px] font-black text-ink">{p.name}</p>
                     {active && (
-                      <span className="text-[10px] font-extrabold text-primary">현재</span>
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${planBadgeClasses(p.id)}`}>
+                        현재
+                      </span>
                     )}
                   </div>
                   <p className="mt-2 text-[20px] font-black text-ink tabular-nums">
-                    {p.price.toLocaleString()}
+                    {p.monthlyPrice.toLocaleString()}
                     <span className="text-[12px] text-ink-soft font-bold">원/월</span>
                   </p>
                   <ul className="mt-3 space-y-1.5">
-                    {p.perks.map((perk, i) => (
-                      <li key={i} className="flex items-start gap-1.5 text-[12px] text-ink">
+                    {[
+                      `학생 ${p.activeStudentLimit}명까지`,
+                      `알림톡 ${p.monthlyAlimtalkLimit.toLocaleString()}건`,
+                      p.extraAlimtalkPurchaseEnabled ? "추가 알림톡 구매 가능" : "추가 알림톡 구매 불가",
+                    ].map((perk) => (
+                      <li key={perk} className="flex items-start gap-1.5 text-[12px] text-ink">
                         <Check className="h-3.5 w-3.5 text-primary mt-0.5 shrink-0" />
                         {perk}
                       </li>
@@ -1210,9 +1348,8 @@ function ProfilePage() {
               <button
                 key={pack.qty}
                 onClick={() => {
-                  setAlimTotal((t) => t + pack.qty);
                   setAlimOpen(false);
-                  setHistoryToast(`알림톡 ${pack.qty}건이 충전되었어요`);
+                  setHistoryToast("실제 결제 연동 후 충전할 수 있어요");
                   setTimeout(() => setHistoryToast(null), 2200);
                 }}
                 className="w-full flex items-center justify-between gap-3 rounded-xl border border-border bg-white hover:border-ink p-4 transition"

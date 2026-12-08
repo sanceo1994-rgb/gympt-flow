@@ -25,6 +25,7 @@ type SidebarTrainer = {
   avatar_url?: string | null;
   theme_from?: string | null;
   theme_to?: string | null;
+  featured_rank?: number | null;
 };
 
 function gymLabel(gym: string | null) {
@@ -80,7 +81,7 @@ export function TrainerRankingSection() {
     const loadTrainers = async () => {
       const { data, error } = await supabase
         .from("trainers")
-        .select("id,user_id,name,gym,created_at,avatar_url,theme_from,theme_to")
+        .select("id,user_id,name,gym,created_at,avatar_url,theme_from,theme_to,featured_rank")
         .order("created_at", { ascending: false });
 
       if (cancelled) return;

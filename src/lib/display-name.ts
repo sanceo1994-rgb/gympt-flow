@@ -1,5 +1,5 @@
 const LEGACY_NAME_REPAIRS = new Map<string, string>([
-  ["�׽�ƮƮ���̳�", "테스트트레이너"],
+  ["占쌓쏙옙트트占쏙옙占싱놂옙", "테스트트레이너"],
 ]);
 
 const CONTROL_CHARACTERS = /[\x00-\x1F\x7F]/g;
@@ -8,7 +8,7 @@ const CONTROL_CHARACTERS = /[\x00-\x1F\x7F]/g;
 // produce valid code points that no real display name would contain. Trust
 // only plausible name characters and let callers fall back to another source.
 const ALLOWED_NAME_CHARACTERS =
-  /^[\p{Script=Hangul}\p{Script=Latin}\p{Number}\s.,'’\-_·]+$/u;
+  /^[\p{Script=Hangul}\p{Script=Latin}\p{Number}\s.,'’·_-]+$/u;
 
 export function normalizeDisplayName(value: unknown): string | null {
   if (typeof value !== "string") return null;

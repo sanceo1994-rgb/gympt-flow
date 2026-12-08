@@ -36,6 +36,40 @@ type GymOption = {
   popularity_rank: number | null;
 };
 
+const REFERRAL_STORAGE_KEY = "pickgympt-referral-code";
+const REFERRAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+type StoredReferralCode = {
+  code: string;
+  expiresAt: number;
+};
+
+function readStoredReferralCode() {
+  if (typeof window === "undefined") return "";
+  try {
+    const stored = JSON.parse(localStorage.getItem(REFERRAL_STORAGE_KEY) || "null") as StoredReferralCode | null;
+    if (!stored?.code || stored.expiresAt <= Date.now()) {
+      localStorage.removeItem(REFERRAL_STORAGE_KEY);
+      return "";
+    }
+    return stored.code;
+  } catch {
+    return "";
+  }
+}
+
+function persistReferralCode(code: string) {
+  if (typeof window === "undefined" || !code.trim()) return;
+  try {
+    localStorage.setItem(
+      REFERRAL_STORAGE_KEY,
+      JSON.stringify({ code: code.trim().toUpperCase(), expiresAt: Date.now() + REFERRAL_TTL_MS }),
+    );
+  } catch {
+    // Ignore storage failures in restricted browser contexts.
+  }
+}
+
 const PALETTES: { id: string; label: string; from: string; to: string }[] = [
   { id: "pink", label: "픽짐 핑크", from: "#FF4E97", to: "#FF6FB1" },
   { id: "navy", label: "딥 네이비", from: "#0F172A", to: "#3B82F6" },
@@ -65,9 +99,14 @@ function Login() {
   const [profile, setProfile] = useState({ name: "", email: "", phone: "", avatar: "" });
   const [emailPw, setEmailPw] = useState({ email: "", password: "", confirm: "" });
   const [inviteCode, setInviteCode] = useState("");
+  const [inviteStatus, setInviteStatus] = useState<{
+    state: "idle" | "checking" | "valid" | "invalid";
+    message: string;
+  }>({ state: "idle", message: "" });
   // Trainer mini-hompy customization
   const [palette, setPalette] = useState<string>("pink");
   const [trainerGym, setTrainerGym] = useState("");
+  const [trainerGymId, setTrainerGymId] = useState<string | null>(null);
   const [gymOptions, setGymOptions] = useState<GymOption[]>([]);
   // 가입 절차에서는 더 이상 입력받지 않고(빠른 가입을 위해 생략), 온보딩 투어에서
   // "내 예약 화면" 단계로 안내해 나중에 채우도록 유도한다.
@@ -81,6 +120,17 @@ function Login() {
   const [resetEmail, setResetEmail] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const referral = params.get("ref") ?? params.get("invite") ?? readStoredReferralCode();
+    if (referral) {
+      const normalized = referral.toUpperCase();
+      setInviteCode(normalized);
+      persistReferralCode(normalized);
+    }
+  }, []);
   const [resetErr, setResetErr] = useState<string | null>(null);
   // Kakao often doesn't share a real email, so the bridge falls back to a
   // synthetic one — without this check, a returning member who previously
@@ -96,6 +146,46 @@ function Login() {
     verifiedPhone !== null && verifiedPhone.replace(/\D/g, "") === profile.phone.replace(/\D/g, "");
   const desktopPhoneOtp = usePhoneOtp(profile.phone, phoneVerified, () => setVerifiedPhone(profile.phone));
   const toggleAll = (v: boolean) => setAgree({ tos: v, priv: v, age: v });
+
+  const updateInviteCode = (value: string) => {
+    const normalized = value.toUpperCase().trim();
+    setInviteCode(normalized);
+    setInviteStatus({ state: "idle", message: "" });
+    if (normalized) persistReferralCode(normalized);
+  };
+
+  const validateInviteCode = async () => {
+    const code = inviteCode.trim();
+    if (!code) {
+      setInviteStatus({ state: "invalid", message: "추천코드를 입력해주세요." });
+      return;
+    }
+    setInviteStatus({ state: "checking", message: "추천코드를 확인하고 있어요." });
+    const { data: userResult } = await supabase.auth.getUser();
+    const { data, error } = await supabase.rpc(
+      "validate_referral_code" as never,
+      { p_code: code, p_referred_user_id: userResult.user?.id ?? null } as never,
+    );
+    const result = Array.isArray(data) ? (data[0] as { valid?: boolean; reason?: string; masked_referrer_name?: string | null } | undefined) : null;
+    if (error || !result?.valid) {
+      const reason = result?.reason;
+      const message =
+        reason === "self_referral"
+          ? "본인 추천코드는 사용할 수 없어요."
+          : reason === "already_applied"
+            ? "이미 추천코드가 적용된 계정이에요."
+            : reason === "same_identity"
+              ? "동일 이메일/전화번호 계정에는 추천을 적용할 수 없어요."
+              : "유효하지 않은 추천코드예요.";
+      setInviteStatus({ state: "invalid", message });
+      return;
+    }
+    persistReferralCode(code);
+    setInviteStatus({
+      state: "valid",
+      message: `${result.masked_referrer_name ?? "트레이너"}님의 추천코드가 적용되었습니다. 매월 1,000원 할인이 적용돼요.`,
+    });
+  };
 
   useEffect(() => {
     const pending = sessionStorage.getItem("gympt-kakao-onboarding");
@@ -382,8 +472,10 @@ function Login() {
             name: profile.name,
             phone: normalizedPhone,
             role,
+            invite_code: inviteCode.trim() || null,
             avatar_url: profile.avatar || null,
             gym: role === "trainer" ? trainerGym : null,
+            gym_id: role === "trainer" ? trainerGymId : null,
             intro: role === "trainer" ? trainerIntro : null,
             specs: role === "trainer" ? trainerSpecs : [],
             theme_from: selectedPalette.from,
@@ -393,6 +485,16 @@ function Login() {
       });
 
       if (!error && signUpData.user) {
+        if (inviteCode.trim()) {
+          await supabase
+            .rpc(
+              "claim_trainer_referral_code" as never,
+              { p_code: inviteCode.trim(), p_referred_user_id: signUpData.user.id } as never,
+            )
+            .then(({ error: referralError }) => {
+              if (referralError) console.warn("[referral] claim failed:", referralError.message);
+            });
+        }
         // Best-effort: account creation already succeeded, so a failure here
         // (e.g. OTP verification window expired) shouldn't block signup — but
         // it must not be swallowed silently, or "phone never lands in
@@ -426,8 +528,10 @@ function Login() {
           full_name: profile.name,
           phone: normalizedPhone,
           role,
+          invite_code: inviteCode.trim() || null,
           avatar_url: profile.avatar || null,
           gym: role === "trainer" ? trainerGym : null,
+          gym_id: role === "trainer" ? trainerGymId : null,
           intro: role === "trainer" ? trainerIntro : null,
           theme_from: selectedPalette.from,
           theme_to: selectedPalette.to,
@@ -462,6 +566,7 @@ function Login() {
               user_id: kakaoUser.id,
               name: profile.name,
               gym: trainerGym || null,
+              gym_id: trainerGymId,
               intro: trainerIntro || null,
               avatar_url: profile.avatar || null,
               theme_from: selectedPalette.from,
@@ -478,6 +583,16 @@ function Login() {
         setEmailErr(writeError.message);
         setStep("confirm");
         return;
+      }
+      if (inviteCode.trim()) {
+        await supabase
+          .rpc(
+            "claim_trainer_referral_code" as never,
+            { p_code: inviteCode.trim(), p_referred_user_id: kakaoUser.id } as never,
+          )
+          .then(({ error: referralError }) => {
+            if (referralError) console.warn("[referral] claim failed:", referralError.message);
+          });
       }
     }
 
@@ -657,8 +772,8 @@ function Login() {
                   <CheckRow bold label="전체 동의" checked={allOk} onChange={() => toggleAll(!allOk)} />
                   <div className="mt-3 grid gap-2 pl-1">
                     <CheckRow label="(필수) 만 14세 이상입니다" checked={agree.age} onChange={() => setAgree((a) => ({ ...a, age: !a.age }))} />
-                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="#" />
-                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="#" />
+                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="/terms" />
+                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="/privacy" />
                   </div>
                 </div>
 
@@ -790,13 +905,42 @@ function Login() {
 
                   {role === "trainer" && (
                     <>
-                      <GymSearchField value={trainerGym} onChange={setTrainerGym} gyms={gymOptions} />
+                      <GymSearchField
+                        value={trainerGym}
+                        onChange={(name, gymId) => {
+                          setTrainerGym(name);
+                          setTrainerGymId(gymId ?? null);
+                        }}
+                        gyms={gymOptions}
+                        requesterName={profile.name}
+                        requesterPhone={profile.phone}
+                        requesterEmail={profile.email}
+                      />
 
                       <div className="rounded-xl bg-primary/[0.04] border border-primary/20 p-3.5">
                         <p className="text-[11px] font-extrabold text-primary uppercase tracking-wider">초대 코드 (선택)</p>
                         <p className="mt-1 text-[11.5px] text-ink-soft leading-relaxed">동료 트레이너의 초대 코드를 입력하면 <b className="text-ink">두 분 모두 1주일 무료 구독</b>이 적립돼요.</p>
-                        <input value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="PGPT-XXXX-XXX"
-                          className="mt-2.5 h-10 w-full px-3 rounded-lg bg-white border border-border focus:border-ink outline-none text-[13px] font-bold text-ink tabular-nums" />
+                        <div className="mt-2.5 flex gap-2">
+                          <input
+                            value={inviteCode}
+                            onChange={(e) => updateInviteCode(e.target.value)}
+                            placeholder="PGPT-XXXX-XXX"
+                            className="h-10 min-w-0 flex-1 px-3 rounded-lg bg-white border border-border focus:border-ink outline-none text-[13px] font-bold text-ink tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={validateInviteCode}
+                            disabled={inviteStatus.state === "checking" || !inviteCode.trim()}
+                            className="h-10 shrink-0 rounded-lg bg-ink px-3 text-[11.5px] font-extrabold text-white disabled:opacity-40"
+                          >
+                            {inviteStatus.state === "checking" ? "확인 중" : "적용"}
+                          </button>
+                        </div>
+                        {inviteStatus.message && (
+                          <p className={`mt-2 text-[11.5px] font-bold ${inviteStatus.state === "valid" ? "text-emerald-600" : inviteStatus.state === "invalid" ? "text-destructive" : "text-ink-soft"}`}>
+                            {inviteStatus.message}
+                          </p>
+                        )}
                       </div>
 
                       <div className="rounded-xl bg-primary/5 border border-primary/30 p-3 flex items-center gap-2">
@@ -1188,12 +1332,24 @@ function GymSearchField({
   value,
   onChange,
   gyms,
+  requesterName,
+  requesterPhone,
+  requesterEmail,
 }: {
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, gymId?: string | null) => void;
   gyms: GymOption[];
+  requesterName?: string;
+  requesterPhone?: string;
+  requesterEmail?: string;
 }) {
   const [focused, setFocused] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestGymName, setRequestGymName] = useState("");
+  const [requestUrl, setRequestUrl] = useState("");
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestDone, setRequestDone] = useState(false);
+  const [requestErr, setRequestErr] = useState<string | null>(null);
   const query = value.trim();
   const showingPopular = !query;
   const results = useMemo(() => {
@@ -1222,8 +1378,34 @@ function GymSearchField({
   }, [gyms, query]);
 
   const pick = (gym: GymOption) => {
-    onChange(gym.name);
+    onChange(gym.name, gym.id);
     setFocused(false);
+  };
+
+  const submitGymRequest = async () => {
+    setRequestErr(null);
+    if (!requestGymName.trim()) {
+      setRequestErr("헬스장 이름을 입력해주세요.");
+      return;
+    }
+    setRequestBusy(true);
+    try {
+      const { data: userResult } = await supabase.auth.getUser();
+      const { error } = await supabase.from("gym_requests" as never).insert({
+        user_id: userResult.user?.id ?? null,
+        requester_name: requesterName || null,
+        requester_phone: requesterPhone || null,
+        requester_email: requesterEmail || userResult.user?.email || null,
+        gym_name: requestGymName.trim(),
+        naver_map_url: requestUrl.trim() || null,
+      } as never);
+      if (error) throw error;
+      setRequestDone(true);
+    } catch {
+      setRequestErr("요청 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setRequestBusy(false);
+    }
   };
 
   return (
@@ -1242,7 +1424,7 @@ function GymSearchField({
           value={value}
           onFocus={() => setFocused(true)}
           onChange={(event) => {
-            onChange(event.target.value);
+            onChange(event.target.value, null);
             setFocused(true);
           }}
           onKeyDown={(event) => {
@@ -1287,12 +1469,100 @@ function GymSearchField({
               </button>
             ))
           ) : (
-            <div className="px-3.5 py-4 text-[12px] font-semibold text-ink-soft">
-              {"\uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC5B4\uC694. \uC9C1\uC811 \uC785\uB825\uD574\uB3C4 \uB429\uB2C8\uB2E4."}
+            <div className="px-3.5 py-4">
+              <p className="text-[12px] font-semibold text-ink-soft">
+                {"\uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC5B4\uC694. \uC9C1\uC811 \uC785\uB825\uD574\uB3C4 \uB429\uB2C8\uB2E4."}
+              </p>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setRequestGymName(query);
+                  setRequestUrl("");
+                  setRequestDone(false);
+                  setRequestErr(null);
+                  setRequestOpen(true);
+                }}
+                className="mt-1.5 text-[11px] font-medium text-ink-soft underline underline-offset-2 hover:text-primary"
+              >
+                \uD639\uC2DC \uB0B4\uAC00 \uC18D\uD55C \uD5EC\uC2A4\uC7A5\uC774 \uAC80\uC0C9\uB418\uC9C0 \uC54A\uB098\uC694?
+              </button>
             </div>
           )}
         </div>
       )}
+
+      <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
+        <DialogContent className="max-w-[420px]" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>헬스장 등록 요청</DialogTitle>
+          </DialogHeader>
+          {requestDone ? (
+            <div className="py-2 text-center">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary">
+                <Check className="h-5 w-5" />
+              </span>
+              <p className="mt-3 text-[13.5px] font-bold text-ink">요청이 접수됐어요.</p>
+              <p className="mt-1 text-[12px] text-ink-soft leading-relaxed">
+                확인 후 헬스장 목록에 추가해드릴게요. 그동안은 직접 입력한 이름으로 가입을 계속 진행해주세요.
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="text-[12px] text-ink-soft leading-relaxed">
+                헬스장 이름과 네이버 지도에서 검색한 결과 링크를 알려주시면 확인 후 목록에 추가해드려요.
+              </p>
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">헬스장 이름</span>
+                <input
+                  value={requestGymName}
+                  onChange={(e) => setRequestGymName(e.target.value)}
+                  placeholder="예: 픽짐피티 강남점"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface-muted px-3.5 text-[14px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
+                />
+              </div>
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+                  네이버 지도 검색 링크 (선택)
+                </span>
+                <input
+                  value={requestUrl}
+                  onChange={(e) => setRequestUrl(e.target.value)}
+                  placeholder="https://map.naver.com/p/search/..."
+                  className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface-muted px-3.5 text-[13px] font-semibold text-ink outline-none focus:border-ink focus:bg-white"
+                />
+              </div>
+              {requestErr && <p className="text-[12px] font-bold text-destructive">{requestErr}</p>}
+            </>
+          )}
+          <DialogFooter>
+            {requestDone ? (
+              <button
+                onClick={() => setRequestOpen(false)}
+                className="h-10 px-4 rounded-full bg-ink text-white text-[12px] font-bold"
+              >
+                확인
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => setRequestOpen(false)}
+                  className="h-10 px-4 rounded-full bg-white border border-border text-[12px] font-bold"
+                >
+                  취소
+                </button>
+                <button
+                  onClick={submitGymRequest}
+                  disabled={requestBusy}
+                  className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-extrabold shadow-pop disabled:opacity-40"
+                >
+                  {requestBusy ? "전송 중..." : "요청 보내기"}
+                </button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </label>
   );
 }

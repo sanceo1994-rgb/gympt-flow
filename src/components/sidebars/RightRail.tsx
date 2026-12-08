@@ -82,7 +82,7 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
       (user?.user_metadata as { name?: string; full_name?: string } | undefined)?.name,
       (user?.user_metadata as { full_name?: string } | undefined)?.full_name,
       user?.email?.split("@")[0],
-    ) ?? "?뚯썝";
+    ) ?? "회원";
   const avatar = (user?.user_metadata as { avatar_url?: string } | undefined)?.avatar_url;
 
   const [toast, setToast] = useState<string | null>(null);
@@ -216,9 +216,9 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
         audience: "trainer",
         placement: "mobile_menu",
         label: "AD",
-        title: "?쎌쭚?쇳떚 Pro\n泥???50% ?좎씤",
-        description: "?숈깮 40紐낃낵 ?뚮┝??600嫄댁쓣 ?ы븿?댁슂.",
-        cta_label: "?붽툑??蹂닿린",
+        title: "픽짐피티 Pro\n첫 달 50% 할인",
+        description: "학생 40명과 알림톡 600건을 포함해요.",
+        cta_label: "요금제 보기",
         cta_href: "/pricing",
         tone: "light",
         action: "link",
@@ -228,9 +228,9 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
         audience: "trainer",
         placement: "mobile_menu",
         label: "EVENT",
-        title: "?숇즺??珥덈? +\nBasic 14??臾대즺",
-        description: "珥덈????ㅼ씠 泥??쇱젙??留뚮뱾硫???遺?紐⑤몢 14??臾대즺.",
-        cta_label: "?몃젅?대꼫 珥덈? 留곹겕 蹂듭궗",
+        title: "동료 초대 +\nBasic 14일 무료",
+        description: "초대한 동료가 첫 일정을 만들면 두 분 모두 14일 무료.",
+        cta_label: "트레이너 초대 링크 복사",
         cta_href: "",
         tone: "primary",
         action: "copy_invite",
@@ -238,11 +238,14 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
     ];
 
     const loadAds = () => {
+      const now = new Date().toISOString();
       supabase
         .from("app_ads" as never)
-        .select("id,audience,placement,label,title,description,cta_label,cta_href,tone,action,image_url")
+        .select("id,audience,placement,label,title,description,cta_label,cta_href,tone,action,image_url,starts_at,ends_at")
         .eq("is_active", true)
         .eq("placement", "mobile_menu")
+        .or(`starts_at.is.null,starts_at.lte.${now}`)
+        .or(`ends_at.is.null,ends_at.gte.${now}`)
         .order("priority", { ascending: true })
         .then(({ data, error }) => {
           if (cancelled) return;
@@ -252,8 +255,8 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
     };
     loadAds();
 
-    // 愿由ъ옄媛 ?ㅻⅨ ??/admin)?먯꽌 愿묎퀬瑜?耳쒓퀬/?꾧퀬 ????쑝濡??뚯븘?ㅻ㈃ 怨㏓컮濡?
-    // 諛섏쁺?섎룄濡????⑤꼸???덈줈 ?대┫ ???몄뿉???ъ빱?????ㅼ떆 遺덈윭?⑤떎.
+    // 관리자가 다른 탭(/admin)에서 광고를 켜고 끄고 돌아오면 바로 반영되도록
+    // 포커스가 돌아올 때마다 광고 목록을 다시 불러온다.
     window.addEventListener("focus", loadAds);
 
     return () => {
@@ -281,15 +284,15 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
   };
 
   const copyInvite = async () => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://pickgympt.app";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://pickgympt.kr";
     const code = dbTrainerReferralCode ?? "PGPT-PENDING";
     const link = `${origin}/login?invite=${encodeURIComponent(code)}`;
     try {
       await navigator.clipboard.writeText(link);
       trackEvent("Referral Link Copied", { source: "right_rail" });
-      fireToast("珥덈? 留곹겕 蹂듭궗 ?꾨즺! 移댄넚?쇰줈 ?숇즺?먭쾶 怨듭쑀?대낫?몄슂 ?뭽");
+      fireToast("초대 링크 복사 완료! 카톡으로 동료에게 공유해보세요.");
     } catch {
-      fireToast("蹂듭궗???ㅽ뙣?덉뼱?? ?ㅼ떆 ?쒕룄?댁＜?몄슂");
+      fireToast("복사에 실패했어요. 다시 시도해주세요.");
     }
   };
 
@@ -346,9 +349,9 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-extrabold text-ink truncate">{name}???덈뀞?섏꽭??</p>
+              <p className="text-[14px] font-extrabold text-ink truncate">{name}님 안녕하세요</p>
               <p className="text-[11px] font-bold text-ink-soft mt-0.5">
-                {role === "trainer" ? "?몃젅?대꼫" : "?뚯썝"}
+                {role === "trainer" ? "트레이너" : "회원"}
               </p>
             </div>
             {role === "trainer" && trainerPlanLabel(dbTrainerPlan) && (
@@ -358,7 +361,7 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
             )}
             <button
               onClick={handleLogout}
-              title="濡쒓렇?꾩썐"
+              title="로그아웃"
               className="h-7 w-7 rounded-full grid place-items-center text-ink-soft hover:bg-muted hover:text-ink"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -372,28 +375,28 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
                   to="/students"
                   className="rounded-xl bg-surface-muted hover:bg-muted px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-ink"
                 >
-                  <Users className="h-3.5 w-3.5 text-primary" /> ?숈깮 愿由?
+                  <Users className="h-3.5 w-3.5 text-primary" /> 학생 관리
                 </Link>
                 <Link
                   id={mobileMenu ? "tour-nav-booking-mobile" : "tour-nav-booking"}
                   to="/booking"
                   className="rounded-xl bg-surface-muted hover:bg-muted px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-ink"
                 >
-                  <CalendarHeart className="h-3.5 w-3.5 text-primary" /> ???덉빟?붾㈃
+                  <CalendarHeart className="h-3.5 w-3.5 text-primary" /> 예약 화면
                 </Link>
                 <Link
                   id={mobileMenu ? "tour-nav-schedule-mobile" : "tour-nav-schedule"}
                   to="/schedule"
                   className="rounded-xl bg-primary hover:brightness-110 px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-white shadow-sm"
                 >
-                  <Zap className="h-3.5 w-3.5 text-white" /> 鍮좊Ⅸ ?쇱젙議곗쑉
+                  <Zap className="h-3.5 w-3.5 text-white" /> 빠른 일정조율
                 </Link>
                 <Link
                   id={mobileMenu ? "tour-nav-profile-mobile" : "tour-nav-profile"}
                   to="/profile"
                   className="rounded-xl bg-surface-muted hover:bg-muted px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-ink"
                 >
-                  <User className="h-3.5 w-3.5 text-ink-soft" /> ???뺣낫
+                  <User className="h-3.5 w-3.5 text-ink-soft" /> 내 정보
                 </Link>
               </>
             ) : (
@@ -401,27 +404,27 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
                 <div className="col-span-2 rounded-xl bg-ink px-3 py-2 text-white">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold">
-                      <Trophy className="h-3.5 w-3.5 text-primary" /> ???ъ씤??
+                      <Trophy className="h-3.5 w-3.5 text-primary" /> 추천 포인트
                     </span>
                     <span className="text-[12px] font-black tabular-nums">
                       {studentPoints.total}P
                     </span>
                   </div>
                   <p className="mt-0.5 text-[10.5px] font-bold text-white/60">
-                    ?대쾲 二?{studentPoints.week}P ?곷┰
+                    이번 주 {studentPoints.week}P 적립
                   </p>
                 </div>
                 <Link
                   to="/pt-history"
                   className="rounded-xl bg-surface-muted hover:bg-muted px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-ink"
                 >
-                  <Calendar className="h-3.5 w-3.5 text-primary" /> PT ?댁뿭
+                  <Calendar className="h-3.5 w-3.5 text-primary" /> PT 내역
                 </Link>
                 <Link
                   to="/profile"
                   className="rounded-xl bg-surface-muted hover:bg-muted px-2.5 py-2 flex items-center gap-1.5 text-[12px] font-bold text-ink"
                 >
-                  <User className="h-3.5 w-3.5 text-ink-soft" /> ???뺣낫
+                  <User className="h-3.5 w-3.5 text-ink-soft" /> 내 정보
                 </Link>
               </>
             )}
@@ -429,15 +432,15 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
         </div>
       ) : (
         <div className="rounded-2xl bg-white border border-border p-3.5">
-          <p className="text-[14px] font-extrabold text-ink">?쎌쭚?쇳떚???ㅼ떊 嫄??섏쁺?댁슂</p>
+          <p className="text-[14px] font-extrabold text-ink">픽짐피티에 오신 걸 환영해요</p>
           <p className="mt-1 text-[12px] text-ink-soft">
-            濡쒓렇?명븯硫?PT ?쇱젙怨??댁뿭????踰덉뿉 愿由ы븷 ???덉뼱??
+            로그인하면 PT 일정과 내역을 한 번에 관리할 수 있어요.
           </p>
           <Link
             to="/login"
             className="mt-3 inline-flex h-9 items-center gap-1 px-4 rounded-full bg-ink text-white text-[12px] font-bold"
           >
-            濡쒓렇??<ChevronRight className="h-3 w-3" />
+            로그인 <ChevronRight className="h-3 w-3" />
           </Link>
         </div>
       )}
@@ -450,7 +453,7 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
             <div className="flex items-center gap-2">
               <Trophy className="h-4 w-4 text-primary" />
               <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-                ?멸린 ?ъ뒪??TOP 5
+                인기 헬스장 TOP 5
               </p>
             </div>
             <span className="text-[10px] text-muted-foreground">실시간</span>
@@ -543,12 +546,12 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
         <div className="rounded-2xl border border-border bg-card p-3.5">
           <div className="flex items-center gap-2">
             <Megaphone className="h-4 w-4 text-primary" />
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">怨듭?</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">공지</p>
           </div>
           <ul className="mt-2.5 space-y-2 text-[13px]">
             <li className="flex gap-2">
               <span className="mt-1.5 h-1 w-1 rounded-full bg-primary shrink-0" />
-              <p className="text-ink leading-snug">12???뚮┝???뺤콉 蹂寃??덈궡</p>
+              <p className="text-ink leading-snug">12월 알림톡 정책 변경 안내</p>
             </li>
           </ul>
         </div>

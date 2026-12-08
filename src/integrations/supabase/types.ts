@@ -39,6 +39,38 @@ export type Database = {
   }
   public: {
     Tables: {
+      announcements: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          trainer_id: string
+          updated_at: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          trainer_id: string
+          updated_at?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          trainer_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "announcements_trainer_id_fkey"
+            columns: ["trainer_id"]
+            isOneToOne: false
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_ads: {
         Row: {
           action: string
@@ -49,6 +81,7 @@ export type Database = {
           description: string
           ends_at: string | null
           id: string
+          image_url: string | null
           is_active: boolean
           label: string
           placement: string
@@ -67,6 +100,7 @@ export type Database = {
           description?: string
           ends_at?: string | null
           id?: string
+          image_url?: string | null
           is_active?: boolean
           label?: string
           placement?: string
@@ -85,6 +119,7 @@ export type Database = {
           description?: string
           ends_at?: string | null
           id?: string
+          image_url?: string | null
           is_active?: boolean
           label?: string
           placement?: string
@@ -161,6 +196,48 @@ export type Database = {
           },
         ]
       }
+      gym_requests: {
+        Row: {
+          admin_note: string | null
+          created_at: string
+          gym_name: string
+          id: string
+          naver_map_url: string | null
+          requester_email: string | null
+          requester_name: string | null
+          requester_phone: string | null
+          status: string
+          updated_at: string
+          user_id: string | null
+        }
+        Insert: {
+          admin_note?: string | null
+          created_at?: string
+          gym_name: string
+          id?: string
+          naver_map_url?: string | null
+          requester_email?: string | null
+          requester_name?: string | null
+          requester_phone?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          admin_note?: string | null
+          created_at?: string
+          gym_name?: string
+          id?: string
+          naver_map_url?: string | null
+          requester_email?: string | null
+          requester_name?: string | null
+          requester_phone?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       gyms: {
         Row: {
           address: string
@@ -171,6 +248,7 @@ export type Database = {
           latitude: number | null
           longitude: number | null
           name: string
+          naver_map_url: string | null
           phone: string | null
           popularity_rank: number | null
           search_text: string
@@ -187,6 +265,7 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           name: string
+          naver_map_url?: string | null
           phone?: string | null
           popularity_rank?: number | null
           search_text?: string
@@ -203,6 +282,7 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           name?: string
+          naver_map_url?: string | null
           phone?: string | null
           popularity_rank?: number | null
           search_text?: string
@@ -840,6 +920,72 @@ export type Database = {
           },
         ]
       }
+      trainer_billing_events: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: string
+          event_type: string
+          id: string
+          metadata: Json
+          occurred_at: string
+          payment_method_label: string | null
+          provider: string | null
+          provider_event_id: string | null
+          status: string
+          subscription_id: string | null
+          title: string
+          trainer_id: string
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          currency?: string
+          event_type: string
+          id?: string
+          metadata?: Json
+          occurred_at?: string
+          payment_method_label?: string | null
+          provider?: string | null
+          provider_event_id?: string | null
+          status?: string
+          subscription_id?: string | null
+          title: string
+          trainer_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: string
+          event_type?: string
+          id?: string
+          metadata?: Json
+          occurred_at?: string
+          payment_method_label?: string | null
+          provider?: string | null
+          provider_event_id?: string | null
+          status?: string
+          subscription_id?: string | null
+          title?: string
+          trainer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trainer_billing_events_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "trainer_subscriptions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trainer_billing_events_trainer_id_fkey"
+            columns: ["trainer_id"]
+            isOneToOne: false
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trainer_default_closed_slots: {
         Row: {
           created_at: string
@@ -920,12 +1066,185 @@ export type Database = {
         }
         Relationships: []
       }
+      trainer_referral_codes: {
+        Row: {
+          code: string
+          created_at: string
+          id: string
+          is_active: boolean
+          trainer_id: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          trainer_id: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          trainer_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trainer_referral_codes_trainer_id_fkey"
+            columns: ["trainer_id"]
+            isOneToOne: true
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      trainer_referrals: {
+        Row: {
+          created_at: string
+          first_payment_at: string | null
+          first_schedule_at: string | null
+          id: string
+          referral_code_id: string
+          referred_trainer_id: string | null
+          referred_user_id: string
+          referrer_trainer_id: string
+          reward_weeks_referred: number
+          reward_weeks_referrer: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          first_payment_at?: string | null
+          first_schedule_at?: string | null
+          id?: string
+          referral_code_id: string
+          referred_trainer_id?: string | null
+          referred_user_id: string
+          referrer_trainer_id: string
+          reward_weeks_referred?: number
+          reward_weeks_referrer?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          first_payment_at?: string | null
+          first_schedule_at?: string | null
+          id?: string
+          referral_code_id?: string
+          referred_trainer_id?: string | null
+          referred_user_id?: string
+          referrer_trainer_id?: string
+          reward_weeks_referred?: number
+          reward_weeks_referrer?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trainer_referrals_referral_code_id_fkey"
+            columns: ["referral_code_id"]
+            isOneToOne: false
+            referencedRelation: "trainer_referral_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trainer_referrals_referred_trainer_id_fkey"
+            columns: ["referred_trainer_id"]
+            isOneToOne: false
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trainer_referrals_referrer_trainer_id_fkey"
+            columns: ["referrer_trainer_id"]
+            isOneToOne: false
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      trainer_subscriptions: {
+        Row: {
+          billing_interval: string
+          cancel_at_period_end: boolean
+          created_at: string
+          current_period_end: string | null
+          current_period_start: string
+          id: string
+          metadata: Json
+          plan_id: string
+          provider: string | null
+          provider_customer_id: string | null
+          provider_subscription_id: string | null
+          status: string
+          trainer_id: string
+          trial_ends_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          billing_interval?: string
+          cancel_at_period_end?: boolean
+          created_at?: string
+          current_period_end?: string | null
+          current_period_start?: string
+          id?: string
+          metadata?: Json
+          plan_id: string
+          provider?: string | null
+          provider_customer_id?: string | null
+          provider_subscription_id?: string | null
+          status?: string
+          trainer_id: string
+          trial_ends_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          billing_interval?: string
+          cancel_at_period_end?: boolean
+          created_at?: string
+          current_period_end?: string | null
+          current_period_start?: string
+          id?: string
+          metadata?: Json
+          plan_id?: string
+          provider?: string | null
+          provider_customer_id?: string | null
+          provider_subscription_id?: string | null
+          status?: string
+          trainer_id?: string
+          trial_ends_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trainer_subscriptions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trainer_subscriptions_trainer_id_fkey"
+            columns: ["trainer_id"]
+            isOneToOne: true
+            referencedRelation: "trainers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trainers: {
         Row: {
           avatar_url: string | null
           created_at: string
+          featured_rank: number | null
           gallery_urls: string[]
           gym: string | null
+          gym_id: string | null
           id: string
           instagram_url: string | null
           intro: string | null
@@ -940,8 +1259,10 @@ export type Database = {
         Insert: {
           avatar_url?: string | null
           created_at?: string
+          featured_rank?: number | null
           gallery_urls?: string[]
           gym?: string | null
+          gym_id?: string | null
           id?: string
           instagram_url?: string | null
           intro?: string | null
@@ -956,8 +1277,10 @@ export type Database = {
         Update: {
           avatar_url?: string | null
           created_at?: string
+          featured_rank?: number | null
           gallery_urls?: string[]
           gym?: string | null
+          gym_id?: string | null
           id?: string
           instagram_url?: string | null
           intro?: string | null
@@ -970,6 +1293,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "trainers_gym_id_fkey"
+            columns: ["gym_id"]
+            isOneToOne: false
+            referencedRelation: "gyms"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "trainers_subscription_plan_fkey"
             columns: ["subscription_plan"]
@@ -1089,6 +1419,29 @@ export type Database = {
         Args: { p_roster_id: string; p_schedule_id: string }
         Returns: undefined
       }
+      claim_trainer_referral_code: {
+        Args: { p_code: string; p_referred_user_id?: string }
+        Returns: {
+          created_at: string
+          first_payment_at: string | null
+          first_schedule_at: string | null
+          id: string
+          referral_code_id: string
+          referred_trainer_id: string | null
+          referred_user_id: string
+          referrer_trainer_id: string
+          reward_weeks_referred: number
+          reward_weeks_referrer: number
+          status: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "trainer_referrals"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       confirm_weekly_schedule: {
         Args: {
           p_assignments: Json
@@ -1096,6 +1449,23 @@ export type Database = {
           p_schedule_id: string
         }
         Returns: undefined
+      }
+      create_trainer_referral_code_unchecked: {
+        Args: { p_trainer_id: string }
+        Returns: {
+          code: string
+          created_at: string
+          id: string
+          is_active: boolean
+          trainer_id: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "trainer_referral_codes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       current_trainer_active_student_limit: {
         Args: { _trainer_id: string }
@@ -1110,6 +1480,24 @@ export type Database = {
         Returns: boolean
       }
       email_exists: { Args: { check_email: string }; Returns: boolean }
+      ensure_trainer_referral_code: {
+        Args: { p_trainer_id: string }
+        Returns: {
+          code: string
+          created_at: string
+          id: string
+          is_active: boolean
+          trainer_id: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "trainer_referral_codes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      generate_trainer_referral_code: { Args: never; Returns: string }
       get_public_booking_schedule: {
         Args: { _booking_token: string }
         Returns: Json
@@ -1125,6 +1513,7 @@ export type Database = {
         Args: { _user_id: string; _week_start: string }
         Returns: number
       }
+      is_admin: { Args: never; Returns: boolean }
       mark_onboarding_seen: {
         Args: { p_key: string; p_user_id: string }
         Returns: undefined

@@ -14,7 +14,7 @@ export function useTrainerRank(trainerId?: string | null) {
 
     void supabase
       .from("trainers")
-      .select("id,created_at")
+      .select("id,created_at,featured_rank")
       .then(({ data }) => {
         if (!cancelled) setRank(getTrainerRank(data ?? [], trainerId));
       });

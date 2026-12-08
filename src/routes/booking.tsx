@@ -130,6 +130,7 @@ type BookingTrainer = {
   gallery_urls?: string[] | null;
   onboarding_seen?: string[] | null;
   subscription_plan?: string | null;
+  gym_id?: string | null;
 };
 
 function requestedTrainerId() {
@@ -342,6 +343,7 @@ function Booking() {
   );
   const [annOpen, setAnnOpen] = useState(false);
   const [annDraft, setAnnDraft] = useState("");
+  const [annSaving, setAnnSaving] = useState(false);
 
   // Trainer-student matching gate (only the schedule area is locked; profile is public)
   const [rosterLoading, setRosterLoading] = useState(true);
@@ -430,7 +432,7 @@ function Booking() {
 
       const { data: themedTrainer, error: themedTrainerError } = await supabase
         .from("trainers")
-        .select("id,user_id,name,gym,intro,avatar_url,instagram_url,theme_from,theme_to,gallery_urls,onboarding_seen,subscription_plan")
+        .select("id,user_id,name,gym,intro,avatar_url,instagram_url,theme_from,theme_to,gallery_urls,onboarding_seen,subscription_plan,gym_id")
         .eq("id", currentTrainerId)
         .maybeSingle();
 
@@ -670,8 +672,55 @@ function Booking() {
     };
   }, [trainerRecord?.user_id]);
 
+  const [gymNaverMapUrl, setGymNaverMapUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const gymId = trainerRecord?.gym_id;
+    if (!gymId) {
+      setGymNaverMapUrl(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from("gyms" as never)
+      .select("naver_map_url")
+      .eq("id", gymId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setGymNaverMapUrl((data as { naver_map_url: string | null } | null)?.naver_map_url ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trainerRecord?.gym_id]);
+
   const trainerPlan = planById(trainerRecord?.subscription_plan);
   const hasDefaultClosedAccess = trainerPlan.displayOrder >= 30; // Basic and above
+
+  useEffect(() => {
+    const trainerId = trainerRecord?.id;
+    if (!trainerId) {
+      setAnnouncement("");
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from("announcements")
+      .select("content")
+      .eq("trainer_id", trainerId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error("[announcement] load failed", error.message);
+          setAnnouncement("");
+          return;
+        }
+        setAnnouncement(data?.content ?? "");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trainerRecord?.id]);
 
   const saveBookingHours = async () => {
     if (!user || !trainerProfileId) return;
@@ -1102,7 +1151,18 @@ function Booking() {
               <h1 className="text-[20px] sm:text-[22px] font-black text-ink leading-tight">
                 {displayTrainerName} 트레이너
               </h1>
-              <p className="text-[12px] font-bold text-ink-soft truncate">{displayTrainerGym}</p>
+              {gymNaverMapUrl ? (
+                <a
+                  href={gymNaverMapUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[12px] font-bold text-ink-soft underline underline-offset-2 truncate hover:text-primary"
+                >
+                  {displayTrainerGym}
+                </a>
+              ) : (
+                <p className="text-[12px] font-bold text-ink-soft truncate">{displayTrainerGym}</p>
+              )}
             </div>
           </div>
           <p className="mt-4 text-[13.5px] text-ink-soft leading-relaxed">
@@ -1418,7 +1478,7 @@ function Booking() {
                     <Instagram className="h-4 w-4" /> 트레이너님께 문의하기
                   </a>
                   <a
-                    href="mailto:support@pickgympt.com"
+                    href="mailto:support@pickgympt.kr"
                     className="mt-6 block text-[10.5px] text-ink-soft underline hover:text-ink"
                   >
                     저는 {displayTrainerName} 트레이너님의 학생이 맞는데 시간 선택이 안돼요
@@ -1607,16 +1667,31 @@ function Booking() {
               취소
             </button>
             <button
-              onClick={() => {
-                setAnnouncement(annDraft.trim());
+              onClick={async () => {
+                if (!trainerRecord?.id) return;
+                const content = annDraft.trim();
+                setAnnSaving(true);
+                const { error } = await supabase
+                  .from("announcements")
+                  .upsert(
+                    { trainer_id: trainerRecord.id, content },
+                    { onConflict: "trainer_id" },
+                  );
+                setAnnSaving(false);
+                if (error) {
+                  setToast({ title: "공지를 저장하지 못했어요", sub: error.message });
+                  setTimeout(() => setToast(null), 2400);
+                  return;
+                }
+                setAnnouncement(content);
                 setAnnOpen(false);
                 setToast({ title: "공지가 등록됐어요", sub: "학생들에게 즉시 노출됩니다" });
                 setTimeout(() => setToast(null), 2400);
               }}
-              disabled={!annDraft.trim()}
+              disabled={!annDraft.trim() || annSaving}
               className="h-10 px-4 rounded-xl bg-primary text-white text-[12.5px] font-extrabold disabled:opacity-40 shadow-pop"
             >
-              새 공지 등록 (기존 공지 대체)
+              {annSaving ? "저장 중..." : "새 공지 등록 (기존 공지 대체)"}
             </button>
           </DialogFooter>
         </DialogContent>
