@@ -334,6 +334,15 @@
     bottom: calc(11rem + env(safe-area-inset-bottom));
   }
 
+  /* Bars that grow an extra row of controls must not be covered by the button. */
+  body:has([data-bottom-floating="tall"]) .support-fab-button {
+    bottom: calc(13rem + env(safe-area-inset-bottom));
+  }
+
+  body:has([data-bottom-floating="tall"]) .support-fab-panel {
+    bottom: calc(16.5rem + env(safe-area-inset-bottom));
+  }
+
   @media (min-width: 640px) {
     .support-fab-button {
       bottom: 1.25rem;

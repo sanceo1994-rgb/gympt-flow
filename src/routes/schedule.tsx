@@ -43,14 +43,17 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import {
   allocateSessions,
+  cellKey,
   defaultSessionMinutes,
   formatClock,
   formatClockRange,
+  formatHourPick,
+  HOUR_CELLS,
   isOtMember,
   SESSION_LENGTH_OPTIONS,
+  sessionCells,
   sessionsOverlap,
   START_STEP_MINUTES,
-  type MatchingSlot,
   type TimedSession,
 } from "@/lib/maximize-schedule";
 import { pickDisplayName } from "@/lib/display-name";
@@ -266,6 +269,8 @@ type Student = {
   avatarUrl?: string | null;
   status: Status;
   picks: string[];
+  /** 학생이 가능하다고 고른 10분 칸 (cellKey). */
+  cells: string[];
   lastPT: string;
   remaining: number;
   total: number;
@@ -460,17 +465,27 @@ function sortPickLabels(picks: string[]) {
   });
 }
 
-// start는 자정부터의 분. 학생은 시간 단위로만 고르고, 분 단위는 배정·확정에만 존재한다.
+// start는 자정부터의 분.
 type Assignment = TimedSession & { name: string; method: "auto" | "manual" };
 
 function slotKeyOf(assignment: TimedSession) {
   return `${assignment.day}-${Math.floor(assignment.start / 60)}`;
 }
 
-// 확정된 수업은 그대로 두고, 응답한 나머지 학생만 빈 시간에 추천 배정한다.
+function openCellsOf(slotKeys: string[], closedKeys: Set<string>) {
+  return new Set(
+    slotKeys.flatMap((key) => {
+      const slot = parseSlotKey(key);
+      if (!slot || closedKeys.has(key)) return [];
+      return HOUR_CELLS.map((minute) => cellKey(slot.day, slot.hour * 60 + minute));
+    }),
+  );
+}
+
+// 확정된 수업은 그대로 두고, 응답한 나머지 학생만 빈 시간에 추천 배정한다. (PT 먼저, OT는 남은 시간)
 function recommendAssignments(
   students: Student[],
-  slots: MatchingSlot[],
+  openCells: Set<string>,
   confirmed: Assignment[],
 ) {
   const confirmedNames = new Set(confirmed.map((a) => a.name));
@@ -481,13 +496,10 @@ function recommendAssignments(
       .map((student) => ({
         id: student.name,
         name: student.name,
-        minutes: defaultSessionMinutes(student.isOt),
-        preferredSlotIds: student.picks.flatMap((pick) => {
-          const parsed = parsePick(pick);
-          return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
-        }),
+        isOt: student.isOt,
+        cells: student.cells,
       })),
-    slots,
+    openCells,
     confirmed,
   );
   return {
@@ -526,7 +538,6 @@ function Schedule() {
   const [dbUnassigned, setDbUnassigned] = useState<Array<{ name: string; reason: string }>>([]);
   const [dbActivity, setDbActivity] = useState<ActivityItem[]>([]);
   const [slotIds, setSlotIds] = useState<Record<string, string>>({});
-  const [slotCapacityByKey, setSlotCapacityByKey] = useState<Record<string, number>>({});
   const STUDENTS = dbStudents;
   const PICKS = dbPicks;
   const AI_RESULT_INIT = dbAiResult;
@@ -583,14 +594,11 @@ function Schedule() {
   const [confirmedMessageAtByName, setConfirmedMessageAtByName] = useState<Record<string, string>>(
     {},
   );
-  const [confirmedSummary, setConfirmedSummary] = useState<{
-    count: number;
-    responded: number;
-    total: number;
-  } | null>(null);
 
   // Right-side panel for "요청 보내기" / "확정 알림"
   const [panel, setPanel] = useState<null | "invite" | "confirm">(null);
+  // 1차는 PT 회원, 2차는 PT 확정 뒤 남은 시간을 고르는 OT 회원.
+  const [inviteAudience, setInviteAudience] = useState<"pt" | "ot">("pt");
   const [panelWeek, setPanelWeek] = useState(1);
   const [panelSelected, setPanelSelected] = useState<Set<string>>(new Set());
 
@@ -627,7 +635,6 @@ function Schedule() {
       setConfirmedAt(null);
       setConfirmedStudentNames(new Set());
       setConfirmedMessageAtByName({});
-      setConfirmedSummary(null);
       return;
     }
 
@@ -835,7 +842,6 @@ function Schedule() {
       setScheduleId(schedule?.id ?? null);
       setRequestSentAt(schedule?.request_sent_at ?? null);
       setConfirmedAt(schedule?.confirmed_at ?? null);
-      setConfirmedSummary(null);
 
       if (!schedule) {
         setSentRosterIds(new Set());
@@ -847,6 +853,7 @@ function Schedule() {
               : null,
             status: roster.student_user_id ? "응답대기" : "미가입",
             picks: [],
+            cells: [],
             lastPT: latestCompleted.get(roster.id) || "기록 없음",
             remaining: roster.remaining_sessions,
             total: roster.total_sessions,
@@ -908,11 +915,11 @@ function Schedule() {
         await Promise.all([
           supabase
             .from("time_slots")
-            .select("id,day_of_week,hour,capacity,is_closed")
+            .select("id,day_of_week,hour,is_closed")
             .eq("schedule_id", schedule.id),
           supabase
             .from("student_selections")
-            .select("id,slot_id,student_user_id,student_name,status,assigned_method,created_at")
+            .select("id,slot_id,student_user_id,student_name,status,assigned_method,available_minutes,created_at")
             .eq("schedule_id", schedule.id)
             .order("created_at", { ascending: false }),
           supabase
@@ -935,12 +942,10 @@ function Schedule() {
 
       const slotById = new Map((slots ?? []).map((slot) => [slot.id, slot]));
       const ids: Record<string, string> = {};
-      const capacities: Record<string, number> = {};
       const closedKeys = new Set<string>();
       for (const slot of slots ?? []) {
         const key = `${DAYS[slot.day_of_week]}-${slot.hour}`;
         ids[key] = slot.id;
-        capacities[key] = slot.capacity;
         if (slot.is_closed) closedKeys.add(key);
       }
 
@@ -960,10 +965,19 @@ function Schedule() {
       const students = activeRosters.map((roster) => {
         const own = selectionsByName.get(roster.student_name) ?? [];
         const unavailable = own.some((selection) => selection.status === "unavailable");
-        const picks = own.flatMap((selection) => {
+        const picked = own.flatMap((selection) => {
           const slot = selection.slot_id ? slotById.get(selection.slot_id) : null;
-          return slot ? [`${DAYS[slot.day_of_week]} ${String(slot.hour).padStart(2, "0")}시`] : [];
+          return slot
+            ? [
+                {
+                  day: DAYS[slot.day_of_week],
+                  hour: slot.hour,
+                  minutes: selection.available_minutes,
+                },
+              ]
+            : [];
         });
+        const picks = picked.map((pick) => formatHourPick(pick.day, pick.hour, pick.minutes));
         const notYetSent = !sentRosterIds.has(roster.id);
         return {
           name: roster.student_name,
@@ -980,6 +994,9 @@ function Schedule() {
                   ? ("응답완료" as const)
                   : ("응답대기" as const),
           picks,
+          cells: picked.flatMap(({ day, hour, minutes }) =>
+            minutes.map((minute) => cellKey(day, hour * 60 + minute)),
+          ),
           lastPT: latestCompleted.get(roster.id) || "기록 없음",
           remaining: roster.remaining_sessions,
           total: roster.total_sessions,
@@ -990,15 +1007,7 @@ function Schedule() {
         };
       });
 
-      const matchingSlots: MatchingSlot[] = (slots ?? []).map((slot) => ({
-        id: `${DAYS[slot.day_of_week]}-${slot.hour}`,
-        day: DAYS[slot.day_of_week],
-        hour: slot.hour,
-        capacity: slot.capacity,
-        isClosed: slot.is_closed,
-      }));
       setSlotIds(ids);
-      setSlotCapacityByKey(capacities);
       setClosed(closedKeys);
       setSentRosterIds(sentRosterIds);
       setDbStudents(students);
@@ -1073,9 +1082,11 @@ function Schedule() {
         }
       }
       setConfirmedMessageAtByName(messageTimes);
-      const recommendation = recommendAssignments(students, matchingSlots, [
-        ...confirmedByName.values(),
-      ]);
+      const recommendation = recommendAssignments(
+        students,
+        openCellsOf(Object.keys(ids), closedKeys),
+        [...confirmedByName.values()],
+      );
       setDbAiResult(recommendation.assignedResponders);
       setDbUnassigned(recommendation.unassigned);
       setAssignments(recommendation.assignments);
@@ -1246,16 +1257,7 @@ function Schedule() {
   const applyRecommendation = (nextClosed: Set<string>, confirmed: Assignment[]) => {
     const recommendation = recommendAssignments(
       STUDENTS,
-      Object.keys(slotIds).map((key) => {
-        const parsed = parseSlotKey(key);
-        return {
-          id: key,
-          day: parsed?.day ?? key.split("-")[0] ?? "",
-          hour: parsed?.hour ?? 0,
-          capacity: slotCapacityByKey[key] ?? 1,
-          isClosed: nextClosed.has(key),
-        };
-      }),
+      openCellsOf(Object.keys(slotIds), nextClosed),
       confirmed,
     );
     setDbAiResult(recommendation.assignedResponders);
@@ -1263,7 +1265,17 @@ function Schedule() {
     setAssignments(recommendation.assignments);
   };
 
+  const studentByName = useMemo(
+    () => new Map(STUDENTS.map((student) => [student.name, student])),
+    [STUDENTS],
+  );
+  const isWithinPicks = (name: string | null, session: TimedSession) => {
+    const cells = new Set(studentByName.get(name ?? "")?.cells);
+    return sessionCells(session).every((key) => cells.has(key));
+  };
+
   // 칸을 누르면 그 시간 안에서 겹치지 않는 가장 이른 시작 시각을 먼저 제안한다.
+  // 학생이 고른 10분 칸에 들어맞는 시각이 있으면 그쪽이 우선이다.
   const openMove = (name: string, day: string, hour: number) => {
     const current = assignments.find((a) => a.name === name);
     if (current && slotKeyOf(current) === `${day}-${hour}`) {
@@ -1274,16 +1286,14 @@ function Schedule() {
       current?.minutes ??
       defaultSessionMinutes(STUDENTS.find((s) => s.name === name)?.isOt ?? false);
     const others = assignments.filter((a) => a.name !== name);
-    let start = hour * 60;
-    for (let minute = 0; minute < 60; minute += START_STEP_MINUTES) {
-      const candidate = { day, start: hour * 60 + minute, minutes };
-      if (candidate.start + minutes > 24 * 60) break;
-      if (!others.some((a) => sessionsOverlap(a, candidate))) {
-        start = candidate.start;
-        break;
-      }
-    }
-    setPendingMove({ day, start, minutes });
+    const free = HOUR_CELLS.map((minute) => ({ day, start: hour * 60 + minute, minutes })).filter(
+      (candidate) =>
+        candidate.start + minutes <= 24 * 60 && !others.some((a) => sessionsOverlap(a, candidate)),
+    );
+    setPendingMove(
+      free.find((candidate) => isWithinPicks(name, candidate)) ??
+        free[0] ?? { day, start: hour * 60, minutes },
+    );
   };
 
   const canStartAt = (move: TimedSession, start: number) =>
@@ -1295,6 +1305,10 @@ function Schedule() {
   const moveConflicts = pendingMove
     ? otherAssignments.filter((a) => sessionsOverlap(a, pendingMove))
     : [];
+  const moveOutsidePicks =
+    !!pendingMove &&
+    (studentByName.get(activeName ?? "")?.cells.length ?? 0) > 0 &&
+    !isWithinPicks(activeName, pendingMove);
   // 지금 시작 시각보다 먼저 시작한 같은 날 수업 중 가장 늦게 끝나는 시각.
   const previousEnd = pendingMove
     ? otherAssignments
@@ -1404,27 +1418,66 @@ function Schedule() {
   }, [weekOffset]);
 
   const stats = useMemo(() => {
-    const total = STUDENTS.length;
+    // 아직 순서가 오지 않은 OT 회원은 응답률의 분모에 넣지 않는다.
+    const total = STUDENTS.filter(
+      (s) => !s.isOt || (s.rosterId && sentRosterIds.has(s.rosterId)),
+    ).length;
     const responded = STUDENTS.filter(
       (s) => s.status === "응답완료" || s.status === "불가",
     ).length;
     const unavailable = STUDENTS.filter((s) => s.status === "불가").length;
     const assignable = AI_RESULT_INIT.length;
     return { total, responded, unavailable, assignable };
-  }, [STUDENTS, AI_RESULT_INIT]);
+  }, [STUDENTS, AI_RESULT_INIT, sentRosterIds]);
 
+  // 추천은 됐지만 아직 확정하지 않은 회원만 다음 확정 대상이다.
   const autoConfirmNames = useMemo(
-    () => new Set(assignments.filter((a) => a.method === "auto").map((a) => a.name)),
-    [assignments],
+    () =>
+      new Set(
+        assignments
+          .filter((a) => a.method === "auto" && !confirmedStudentNames.has(a.name))
+          .map((a) => a.name),
+      ),
+    [assignments, confirmedStudentNames],
   );
   const manualConfirmCount = useMemo(
     () => assignments.filter((a) => a.method === "manual").length,
     [assignments],
   );
-  const panelStudents = useMemo(
-    () => (panel === "confirm" ? STUDENTS.filter((s) => autoConfirmNames.has(s.name)) : STUDENTS),
-    [STUDENTS, autoConfirmNames, panel],
+  // 1차 요청 대상: PT 회원. 이미 초대된 회원은 재알림을 위해 항상 포함한다.
+  const ptInvitees = STUDENTS.filter(
+    (s) => (s.rosterId && sentRosterIds.has(s.rosterId)) || (!s.isOt && s.remaining > 0),
   );
+  const uninvitedOt = STUDENTS.filter(
+    (s) => s.isOt && s.rosterId && !sentRosterIds.has(s.rosterId),
+  );
+  const otRoundOpen = STUDENTS.some((s) => s.isOt && s.rosterId && sentRosterIds.has(s.rosterId));
+  const ptPendingCount = STUDENTS.filter((s) => !s.isOt && s.status === "응답대기").length;
+  const ptUnconfirmedCount = STUDENTS.filter((s) => !s.isOt && autoConfirmNames.has(s.name)).length;
+  // PT 일정이 정해진 뒤에만 OT 회원이 남은 시간을 고를 수 있다.
+  const canInviteOt =
+    requestSentAt != null &&
+    uninvitedOt.length > 0 &&
+    (confirmedAt != null || (ptPendingCount === 0 && ptUnconfirmedCount === 0));
+  const panelStudents =
+    panel === "confirm"
+      ? STUDENTS.filter((s) => autoConfirmNames.has(s.name))
+      : inviteAudience === "ot"
+        ? uninvitedOt
+        : ptInvitees;
+
+  const openInvite = (audience: "pt" | "ot", names?: string[]) => {
+    const targets = audience === "ot" ? uninvitedOt : ptInvitees;
+    setInviteAudience(audience);
+    setPanelWeek(weekOffset);
+    setPanelSelected(new Set(names ?? targets.map((s) => s.name)));
+    setPanel("invite");
+  };
+  const openConfirm = () => {
+    setPanelWeek(weekOffset);
+    setPanelSelected(new Set(autoConfirmNames));
+    setPanel("confirm");
+  };
   const panelExcludedStudents = useMemo(
     () => (panel === "confirm" ? STUDENTS.filter((s) => !autoConfirmNames.has(s.name)) : []),
     [STUDENTS, autoConfirmNames, panel],
@@ -1440,9 +1493,12 @@ function Schedule() {
   };
 
   const sendRequest = async () => {
-    const selectedStudents = STUDENTS.filter((student) => panelSelected.has(student.name));
+    const selectedStudents = panelStudents.filter((student) => panelSelected.has(student.name));
     const count = selectedStudents.length;
-    const all = count === STUDENTS.length;
+    const all = count === panelStudents.length;
+    const rosterIds = selectedStudents.flatMap((student) =>
+      student.rosterId ? [student.rosterId] : [],
+    );
     setPanel(null);
     if (!scheduleId) {
       fireToast("일정을 불러오는 중이에요. 잠시 후 다시 시도해주세요.");
@@ -1450,13 +1506,21 @@ function Schedule() {
     }
     const { error } = await supabase.rpc("mark_schedule_requested", {
       p_schedule_id: scheduleId,
-      p_roster_ids: selectedStudents.flatMap((student) => (student.rosterId ? [student.rosterId] : [])),
+      p_roster_ids: rosterIds,
     } as never);
     if (error) {
       fireToast("요청 발송에 실패했어요. 다시 시도해주세요.");
       return;
     }
     setRequestSentAt((prev) => prev ?? new Date().toISOString());
+    setSentRosterIds((previous) => new Set([...previous, ...rosterIds]));
+    setDbStudents((previous) =>
+      previous.map((student) =>
+        student.status === "미발송" && student.rosterId && rosterIds.includes(student.rosterId)
+          ? { ...student, status: "응답대기" }
+          : student,
+      ),
+    );
     if (trainerId) {
       await supabase.from("schedule_activity_log").insert({
         schedule_id: scheduleId,
@@ -1472,7 +1536,9 @@ function Schedule() {
       all_students: all,
     });
     fireToast(
-      all
+      inviteAudience === "ot"
+        ? `OT 회원 ${count}명에게 남은 시간 선택 요청 발송 ✓`
+        : all
         ? `전원에게 ${WEEK_LABELS[panelWeek]} 응답 요청 발송 ✓`
         : `${count}명에게 ${WEEK_LABELS[panelWeek]} 응답 요청 발송 ✓`,
     );
@@ -1486,7 +1552,7 @@ function Schedule() {
     }
     const studentByName = new Map(STUDENTS.map((s) => [s.name, s]));
     const payload = assignments
-      .filter((a) => a.method === "auto" && panelSelected.has(a.name))
+      .filter((a) => autoConfirmNames.has(a.name) && panelSelected.has(a.name))
       .map((a) => {
         const slotId = slotIds[slotKeyOf(a)];
         const studentUserId = studentByName.get(a.name)?.studentUserId;
@@ -1543,7 +1609,6 @@ function Schedule() {
       payload.forEach((row) => next.add(row.student_name));
       return next;
     });
-    setConfirmedSummary({ count: payload.length, responded: stats.responded, total: stats.total });
     if (trainerId) {
       const { data: confirmationLogs, error: logError } = await supabase
         .from("schedule_activity_log")
@@ -1596,8 +1661,14 @@ function Schedule() {
   const pendingResponders = STUDENTS.filter((s) => s.status === "응답대기");
   const halfPending = pendingResponders;
   const respondedCount = STUDENTS.filter((student) => student.status === "응답완료").length;
-  const newlyAddedStudents = STUDENTS.filter((s) => s.status === "미발송");
-  const sentStudentsCount = STUDENTS.filter((s) => s.status !== "미발송").length;
+  const otPendingCount = pendingResponders.length - ptPendingCount;
+  // 아직 순서가 오지 않은 OT 회원은 '새로 추가된 회원'이 아니다.
+  const newlyAddedStudents = STUDENTS.filter(
+    (s) => s.status === "미발송" && (s.isOt ? otRoundOpen : s.remaining > 0),
+  );
+  const sentStudentsCount = STUDENTS.filter(
+    (s) => s.rosterId && sentRosterIds.has(s.rosterId),
+  ).length;
   const pendingMaxPage = Math.max(0, Math.ceil(halfPending.length / PENDING_PAGE) - 1);
   const pendingSlice = halfPending.slice(
     Math.min(pendingPage, pendingMaxPage) * PENDING_PAGE,
@@ -1608,11 +1679,7 @@ function Schedule() {
     Math.min(newStudentPage, newStudentMaxPage) * NEW_STUDENT_PAGE,
     (Math.min(newStudentPage, newStudentMaxPage) + 1) * NEW_STUDENT_PAGE,
   );
-  const studentByName = useMemo(
-    () => new Map(STUDENTS.map((student) => [student.name, student])),
-    [STUDENTS],
-  );
-  const confirmedCount = confirmedSummary?.count ?? confirmedStudentNames.size;
+  const confirmedCount = confirmedStudentNames.size;
   const savedMinutes = confirmedCount * 15;
   const assignmentRate =
     respondedCount > 0 ? Math.round((AI_RESULT_INIT.length / respondedCount) * 100) : 0;
@@ -1687,7 +1754,7 @@ function Schedule() {
         <KpiCard
           icon={<Users className="h-4 w-4" />}
           label="관리 회원"
-          value={stats.total}
+          value={STUDENTS.length}
           suffix="명"
         />
         <KpiCard
@@ -1795,11 +1862,12 @@ function Schedule() {
                     </div>
                   )}
                   <button
-                    onClick={() => {
-                      setPanel("invite");
-                      setPanelWeek(weekOffset);
-                      setPanelSelected(new Set(halfPending.map((s) => s.name)));
-                    }}
+                    onClick={() =>
+                      openInvite(
+                        "pt",
+                        halfPending.map((s) => s.name),
+                      )
+                    }
                     className="h-9 px-3.5 rounded-full bg-[#FEE500] text-[#191600] text-[12px] font-extrabold inline-flex items-center gap-1.5 hover:brightness-95"
                   >
                     <MessageCircle className="h-3.5 w-3.5 fill-[#191600]" /> 전체 재알림
@@ -1814,7 +1882,9 @@ function Schedule() {
                         {s.name[0]}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[13px] font-bold text-ink">{s.name}</p>
+                        <p className="text-[13px] font-bold text-ink">
+                          {s.name} {s.isOt && <OtChip />}
+                        </p>
                         <p className="text-[11px] text-ink-soft">
                           최근 PT {s.lastPT} · 잔여{" "}
                           <span className={!s.isOt && s.remaining <= 5 ? "text-destructive font-bold" : ""}>
@@ -2075,6 +2145,7 @@ function Schedule() {
                     {u.name[0]}
                   </span>
                   {u.name}
+                  {studentByName.get(u.name)?.isOt && <OtChip />}
                   <span className="text-white/50 font-medium">· {u.reason}</span>
                 </span>
               ))}
@@ -2813,6 +2884,11 @@ function Schedule() {
                     </button>
                   ))}
               </div>
+              {moveOutsidePicks && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] font-bold text-amber-800">
+                  {activeName}님이 고른 시간을 벗어나요. 확정 전에 가능한지 확인해 주세요.
+                </p>
+              )}
               {moveConflicts.length > 0 && (
                 <p className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[12px] font-bold text-destructive">
                   {moveConflicts
@@ -3209,17 +3285,37 @@ function Schedule() {
             </span>
             <SheetTitle className="text-[20px] font-black leading-tight">
               {panel === "invite"
-                ? `학생들에게 ${WEEK_LABELS[panelWeek]} 가능 시간 선택을 요청할까요?`
+                ? inviteAudience === "ot"
+                  ? "OT 회원에게 남은 시간 선택을 요청할까요?"
+                  : `학생들에게 ${WEEK_LABELS[panelWeek]} 가능 시간 선택을 요청할까요?`
                 : `학생들에게 ${WEEK_LABELS[panelWeek]} 확정 일정을 알릴까요?`}
             </SheetTitle>
             <SheetDescription>
               {panel === "confirm"
                 ? `자동 확정된 회원에게만 발송해요. 미응답/불가 회원은 제외하고, 수동 확정 ${manualConfirmCount}명은 이미 개별 안내한 대상으로 봅니다.`
-                : "선택한 회원에게만 카카오톡으로 발송됩니다."}
+                : inviteAudience === "ot"
+                  ? "확정된 수업을 뺀 빈 시간만 보여줘요. OT는 20분으로 배정됩니다."
+                  : uninvitedOt.length > 0 && !otRoundOpen
+                    ? `PT 회원이 먼저 골라요. OT 회원 ${uninvitedOt.length}명은 PT 일정을 확정한 뒤 남은 시간으로 요청할 수 있어요.`
+                    : "선택한 회원에게만 카카오톡으로 발송됩니다."}
             </SheetDescription>
           </SheetHeader>
 
-          <div className="mt-5">
+          {panel === "invite" &&
+            inviteAudience === "ot" &&
+            ptPendingCount + ptUnconfirmedCount > 0 && (
+              <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] font-bold leading-relaxed text-amber-800">
+                {[
+                  ptPendingCount > 0 && `응답하지 않은 PT 회원 ${ptPendingCount}명`,
+                  ptUnconfirmedCount > 0 && `확정 전인 PT 회원 ${ptUnconfirmedCount}명`,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                이 남아 있어요. 지금 열면 이 회원들이 쓸 시간도 OT 회원이 고를 수 있어요.
+              </p>
+            )}
+
+          <div className={inviteAudience === "ot" && panel === "invite" ? "hidden" : "mt-5"}>
             <p className="text-[11px] font-extrabold uppercase text-ink-soft tracking-wider mb-2">
               대상 주차
             </p>
@@ -3275,7 +3371,9 @@ function Schedule() {
                         {s.name[0]}
                       </div>
                       <div className="flex-1 min-w-0 leading-tight">
-                        <p className="text-[13px] font-bold text-ink">{s.name}</p>
+                        <p className="text-[13px] font-bold text-ink">
+                          {s.name} {s.isOt && <OtChip />}
+                        </p>
                         <p className="text-[11px] text-ink-soft">
                           최근 PT {s.lastPT} · 잔여{" "}
                           <span className={!s.isOt && s.remaining <= 5 ? "text-destructive font-bold" : ""}>
@@ -3299,7 +3397,7 @@ function Schedule() {
           {panel === "confirm" && panelExcludedStudents.length > 0 && (
             <div className="mt-5">
               <p className="text-[11px] font-extrabold uppercase text-ink-soft tracking-wider mb-2">
-                미응답/불가 · 수동 확정 회원 ({panelExcludedStudents.length}명 · 발송 대상 아님)
+                미응답/불가 · 이미 확정된 회원 ({panelExcludedStudents.length}명 · 발송 대상 아님)
               </p>
               <ul className="rounded-xl border border-border divide-y divide-border max-h-[40vh] overflow-y-auto opacity-70">
                 {panelExcludedStudents.map((s) => {
@@ -3318,7 +3416,11 @@ function Schedule() {
                       <div className="flex-1 min-w-0 leading-tight">
                         <p className="text-[13px] font-bold text-ink">{s.name}</p>
                         <p className="text-[11px] text-ink-soft">
-                          {isManual ? "수동 확정 · 이미 개별 안내됨" : `${s.status} · 발송 제외`}
+                          {isManual
+                            ? "수동 확정 · 이미 개별 안내됨"
+                            : confirmedStudentNames.has(s.name)
+                              ? "이미 확정됨"
+                              : `${s.status} · 발송 제외`}
                         </p>
                       </div>
                     </li>
@@ -3349,7 +3451,10 @@ function Schedule() {
 
       {/* Floating invite bar — primary CTA, hidden when pendingClose bar overlays it */}
       {pendingClose.size === 0 && (
-        <div id="tour-floating-cta" data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(720px,calc(100vw-24px))]">
+        <div
+          id="tour-floating-cta"
+          data-bottom-floating={confirmedAt != null && (autoConfirmNames.size > 0 || canInviteOt) ? "tall" : ""}
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(720px,calc(100vw-24px))]">
           {confirmedAt != null ? (
             <div
               className="flex flex-wrap items-center gap-[14px] rounded-[18px] px-[18px] py-[15px]"
@@ -3361,12 +3466,18 @@ function Schedule() {
                 </svg>
               </span>
               <p className="min-w-[160px] flex-1 text-[16px] font-bold leading-tight tracking-tight text-white">
-                {WEEK_LABELS[weekOffset]} 일정 확정이 완료됐어요
+                {autoConfirmNames.size > 0
+                  ? `${autoConfirmNames.size}명을 더 확정할 수 있어요`
+                  : canInviteOt && !otRoundOpen
+                    ? "PT 일정 확정 완료! 이제 남은 시간에 OT를 받아보세요"
+                    : otPendingCount > 0
+                      ? `OT 회원 ${otPendingCount}명의 응답을 기다리고 있어요`
+                      : `${WEEK_LABELS[weekOffset]} 일정 확정이 완료됐어요`}
               </p>
               <div className="flex flex-wrap justify-end gap-1.5 sm:gap-2">
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-[9px] pl-1 pr-2.5 text-[11.5px] font-semibold tracking-tight sm:h-[34px] sm:gap-2 sm:rounded-[11px] sm:pl-1.5 sm:pr-3.5 sm:text-[13px]" style={{ background: "rgba(255,255,255,.13)", color: "rgba(255,255,255,.92)" }}>
                   <ToastPeopleIcon compact />
-                  {confirmedSummary?.responded ?? stats.responded}/{confirmedSummary?.total ?? stats.total}명
+                  {stats.responded}/{stats.total}명
                   <span className="hidden sm:inline"> 응답</span>
                 </span>
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-[9px] pl-1 pr-2.5 text-[11.5px] font-semibold tracking-tight sm:h-[34px] sm:gap-2 sm:rounded-[11px] sm:pl-1.5 sm:pr-3.5 sm:text-[13px]" style={{ background: "rgba(255,255,255,.13)", color: "rgba(255,255,255,.92)" }}>
@@ -3379,6 +3490,26 @@ function Schedule() {
                   {savedMinutes}분 절약
                 </span>
               </div>
+              {(autoConfirmNames.size > 0 || canInviteOt) && (
+                <div className="flex basis-full gap-2">
+                  {autoConfirmNames.size > 0 && (
+                    <button
+                      onClick={openConfirm}
+                      className="inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-white px-4 text-[14px] font-bold text-[#0e6b46]"
+                    >
+                      <Check className="h-3.5 w-3.5" /> {autoConfirmNames.size}명 추가 확정
+                    </button>
+                  )}
+                  {canInviteOt && (
+                    <button
+                      onClick={() => openInvite("ot")}
+                      className={`inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-[14px] font-bold ${autoConfirmNames.size > 0 ? "bg-white/15 text-white" : "bg-white text-[#0e6b46]"}`}
+                    >
+                      <Send className="h-3.5 w-3.5" /> 남은 시간에 OT 받기 ({uninvitedOt.length}명)
+                    </button>
+                  )}
+                </div>
+              )}
               <p className="hidden basis-full pl-[54px] text-[12.5px] font-medium leading-[1.5] tracking-tight sm:block" style={{ color: "rgba(255,255,255,.62)" }}>
                 확정 후 새롭게 변경된 사항은 ‘02 학생 응답’에서 수동 일정 조정 후 개별 통지로
                 직접 안내해주세요.
@@ -3407,13 +3538,13 @@ function Schedule() {
                 </p>
                 <p className="mt-1 text-[11.5px] font-medium leading-[1.45] tracking-tight tabular-nums sm:text-[12.5px] sm:leading-[1.5]" style={{ color: "rgba(255,255,255,.72)" }}>
                   <span className="sm:hidden">
-                    {STUDENTS.filter((s) => s.status !== "응답대기").length}명 선택 · {AI_RESULT_INIT.length}명 배정 ·{" "}
+                    {stats.responded}명 선택 · {AI_RESULT_INIT.length}명 배정 ·{" "}
                     <span className="font-bold" style={{ color: "#ffdf9e" }}>
                       {pendingResponders.length}명 대기
                     </span>
                   </span>
                   <span className="hidden sm:inline">
-                    {STUDENTS.filter((s) => s.status !== "응답대기").length}명 시간 선택 완료 ·{" "}
+                    {stats.responded}명 시간 선택 완료 ·{" "}
                     {AI_RESULT_INIT.length}명 자동 배정됨 ·{" "}
                     <span className="font-bold" style={{ color: "#ffdf9e" }}>
                       {pendingResponders.length}명 응답 대기
@@ -3443,15 +3574,19 @@ function Schedule() {
                   <Lock className="h-3.5 w-3.5" /> {closeEditMode ? "막기 종료" : "시간 막기"}
                 </button>
                 <button
-                  onClick={() => {
-                    setPanel("confirm");
-                    setPanelWeek(weekOffset);
-                    setPanelSelected(new Set(assignments.filter((a) => a.method === "auto").map((a) => a.name)));
-                  }}
+                  onClick={() => (canInviteOt ? openInvite("ot") : openConfirm())}
                   className="inline-flex h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-[18px] text-[14px] font-bold"
                   style={{ color: "#b46213" }}
                 >
-                  <Check className="h-3.5 w-3.5" /> 확정 알림 보내기
+                  {canInviteOt ? (
+                    <>
+                      <Send className="h-3.5 w-3.5" /> 남은 시간에 OT 받기
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-3.5 w-3.5" /> 확정 알림 보내기
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -3518,9 +3653,7 @@ function Schedule() {
             <button
               onClick={() => {
                 setInviteIntent(false);
-                setPanel("invite");
-                setPanelWeek(weekOffset);
-                setPanelSelected(new Set(STUDENTS.map((s) => s.name)));
+                openInvite(ptInvitees.length > 0 ? "pt" : "ot");
               }}
               className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-extrabold inline-flex items-center gap-1.5"
             >
@@ -3637,9 +3770,7 @@ function Schedule() {
               onClick={() => {
                 const names = closeImpact?.names ?? [];
                 setCloseImpact(null);
-                setPanel("invite");
-                setPanelWeek(weekOffset);
-                setPanelSelected(new Set(STUDENTS.filter((student) => names.includes(student.name)).map((student) => student.name)));
+                openInvite("pt", names);
               }}
               className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-extrabold inline-flex items-center gap-1.5"
             >
@@ -3693,7 +3824,6 @@ function Schedule() {
                     ...previous,
                     [n.name]: log?.created_at ?? new Date().toISOString(),
                   }));
-                  setConfirmedStudentNames((previous) => new Set(previous).add(n.name));
                 }
                 if (n.scope === "new_student" && n.rosterId && scheduleId) {
                   const { error } = await supabase.rpc("mark_schedule_requested", {

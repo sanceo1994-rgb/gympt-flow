@@ -26,13 +26,27 @@ another agent's changes just because they are uncommitted.
   `trainer_profiles`, which 13 migrations and the app use (see the drift section
   below), and `20260618190000` seeds test accounts. Build a schema-only baseline
   from the live dev schema first. A dry run does not detect this.
-- **Minute-precise sessions are live on dev** (`20261208055810`). Students still
-  pick whole hours; `time_slots` is unchanged. Start minute and length exist only
-  on `pt_sessions` (`scheduled_at`, `duration_minutes`) and a session always starts
-  inside the hour of its confirmed slot. `pt_sessions_no_trainer_overlap` rejects
-  double-booking (error `23P01`). Defaults: PT 50 min, OT 20 min. OT is derived
-  from the `[OT]` memo tag or 0/0 sessions: `isOtMember()` and `is_ot_member()`
-  must stay in step. Recommendation logic: `allocateSessions()`.
+- **Booking runs in two rounds (owner's decision).** PT members pick first and the
+  trainer confirms them. Only then does the trainer open the OT round, where OT
+  members pick from the time that is left. `mark_schedule_requested` with no
+  roster ids invites PT members only; OT members must be passed explicitly.
+- **Students pick 10-minute cells** (`20261208064917`). `time_slots` is still
+  hourly; `student_selections.available_minutes` holds the chosen minutes of that
+  hour (default: the whole hour, which is how older responses count).
+  `get_booking_context()` tells a student whether they are OT and, for OT only,
+  which times are taken, without names.
+- **Sessions are minute-precise** (`20261208055810`). Start minute and length exist
+  only on `pt_sessions` (`scheduled_at`, `duration_minutes`) and a session always
+  starts inside the hour of its confirmed slot. `pt_sessions_no_trainer_overlap`
+  rejects double-booking (error `23P01`). Defaults: PT 50 min, OT 20 min, no break
+  in between. OT is derived from the `[OT]` memo tag or 0/0 sessions:
+  `isOtMember()` and `is_ot_member()` must stay in step.
+- **Recommendation**: `allocateSessions()` in `src/lib/maximize-schedule.ts` places
+  as many PT members as it can, then OT around them. It is a bounded search, not a
+  proven optimum; `npm run test:scheduling` compares it with exhaustive search on
+  small cases.
+- A student with a confirmed time cannot resubmit; the trainer has to change it.
+  This is enforced in the booking page only, not by RLS.
 - `/test` and `/test1` are the old in-memory prototypes and can be removed once
   the owner has accepted the real screens.
 - **Session times were stored 9 hours late** (Korean hour saved as UTC). The RPCs
@@ -50,7 +64,7 @@ another agent's changes just because they are uncommitted.
   `20260512065037` through `20260622015032`; the workflow reports no unexplained
   historical migration gap.
 - Remote migration history currently matches local through
-  `20261208055810_add_session_duration_and_overlap_guard.sql` (checked 2026-12-08).
+  `20261208064917_add_ten_minute_picks_and_ot_phase.sql` (checked 2026-12-08).
 - `20260630160432` keeps annual billing at 30% off and adds the next referral
   discount layer: `subscription_discounts`, `validate_referral_code(...)`, and
   `calculate_trainer_subscription_price(...)`. The pricing RPC applies annual

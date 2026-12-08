@@ -20,6 +20,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_booking_context: { Args: { p_schedule_id: string }; Returns: Json }
       graphql: {
         Args: {
           extensions?: Json
@@ -733,6 +734,7 @@ export type Database = {
       }
       student_selections: {
         Row: {
+          available_minutes: number[]
           assigned_method: string
           created_at: string
           id: string
@@ -743,6 +745,7 @@ export type Database = {
           student_user_id: string
         }
         Insert: {
+          available_minutes?: number[]
           assigned_method?: string
           created_at?: string
           id?: string
@@ -753,6 +756,7 @@ export type Database = {
           student_user_id: string
         }
         Update: {
+          available_minutes?: number[]
           assigned_method?: string
           created_at?: string
           id?: string

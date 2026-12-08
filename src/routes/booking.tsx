@@ -30,6 +30,14 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  HOUR_CELLS,
+  cellKey,
+  defaultSessionMinutes,
+  formatHourPick,
+  possibleStarts,
+  sessionCells,
+} from "@/lib/maximize-schedule";
 import { pickDisplayName } from "@/lib/display-name";
 import { TrainerRankBadge } from "@/components/TrainerRankBadge";
 import { useTrainerRank } from "@/hooks/use-trainer-rank";
@@ -304,6 +312,26 @@ async function ensureBookingSchedule(
   return { id: schedule.id, requestSentAt: schedule.request_sent_at, slotIds, slotKeyById, closedKeys };
 }
 
+// What the signed-in student is choosing for. `busy` is only filled for OT
+// members, who pick from the time left after PT sessions are confirmed.
+type BookingContext = {
+  is_ot: boolean;
+  busy: { day: number; start: number; minutes: number }[];
+};
+
+// Picks are kept per hour ("월-10") with the 10-minute cells chosen inside it.
+type Picks = Map<string, number[]>;
+
+function splitHourKey(key: string) {
+  const [day, hour] = key.split("-");
+  return { day, hour: Number(hour) };
+}
+
+function pickLabel(key: string, minutes: number[]) {
+  const { day, hour } = splitHourKey(key);
+  return formatHourPick(day, hour, minutes);
+}
+
 // Saturday (index 5) is blue, Sunday (index 6) is red, weekdays use the default ink color.
 function dayHeaderColor(i: number) {
   if (i === 5) return "text-blue-600";
@@ -327,7 +355,13 @@ function Booking() {
   const userRole = (user?.user_metadata as { role?: string } | undefined)?.role;
   const isTrainerRole = userRole === "trainer";
 
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Picks>(new Map());
+  // Hour whose 10-minute cells are shown in the floating bar.
+  const [activeHour, setActiveHour] = useState<string | null>(null);
+  const [isOt, setIsOt] = useState(false);
+  const [busyCells, setBusyCells] = useState<Set<string>>(new Set());
+  const [hasConfirmed, setHasConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   const [loginOpen, setLoginOpen] = useState(false);
@@ -502,7 +536,7 @@ function Booking() {
         if (matchedRoster && !ensured?.requestSentAt) {
           setBookingSchedule(null);
           setDemand({});
-          setSelected(new Set());
+          setSelected(new Map());
           setUnavailable(false);
           setSubmitted(false);
           setMatchError(
@@ -523,7 +557,7 @@ function Booking() {
           if (!recipient) {
             setBookingSchedule(null);
             setDemand({});
-            setSelected(new Set());
+            setSelected(new Map());
             setUnavailable(false);
             setSubmitted(false);
             setMatchError(
@@ -535,6 +569,7 @@ function Booking() {
         }
 
         setBookingSchedule(ensured);
+        setActiveHour(null);
 
         if (ensured) {
           // student_selections RLS only allows reading your own rows (or the
@@ -542,13 +577,14 @@ function Booking() {
           // *other* students picked a slot, so the heatmap counts come from a
           // security-definer RPC that exposes only aggregate counts, not who
           // picked what.
-          const [{ data: demandRows }, { data: ownSelections }] = await Promise.all([
+          const [{ data: demandRows }, { data: ownSelections }, { data: contextData }] = await Promise.all([
             supabase.rpc("get_schedule_demand" as never, { p_schedule_id: ensured.id } as never),
             supabase
               .from("student_selections" as never)
-              .select("slot_id,status")
+              .select("slot_id,status,available_minutes")
               .eq("schedule_id", ensured.id)
               .eq("student_user_id", user.id),
+            supabase.rpc("get_booking_context" as never, { p_schedule_id: ensured.id } as never),
           ]);
           if (cancelled) return;
 
@@ -560,22 +596,40 @@ function Booking() {
           setDemand(demandMap);
 
           if (matchedRoster) {
-            const myKeys = new Set<string>();
+            const context = contextData as unknown as BookingContext | null;
+            const busy = new Set(
+              (context?.busy ?? []).flatMap((session) =>
+                sessionCells({ ...session, day: DAYS[session.day] }),
+              ),
+            );
+            setIsOt(context?.is_ot ?? false);
+            setBusyCells(busy);
+            const myPicks: Picks = new Map();
             let myUnavailable = false;
+            let myConfirmed = false;
             for (const sel of (ownSelections ?? []) as unknown as {
               slot_id: string | null;
               status: string;
+              available_minutes: number[];
             }[]) {
               if (sel.status === "unavailable") {
                 myUnavailable = true;
                 continue;
               }
+              if (sel.status === "confirmed") myConfirmed = true;
               const key = sel.slot_id ? ensured.slotKeyById[sel.slot_id] : undefined;
-              if (key) myKeys.add(key);
+              if (!key) continue;
+              const { day, hour } = splitHourKey(key);
+              // Time that was confirmed for someone else since is no longer on offer.
+              const minutes = sel.available_minutes.filter(
+                (minute) => !busy.has(cellKey(day, hour * 60 + minute)),
+              );
+              if (minutes.length) myPicks.set(key, minutes);
             }
-            setSelected(myKeys);
+            setSelected(myPicks);
             setUnavailable(myUnavailable);
-            setSubmitted(myKeys.size > 0 || myUnavailable);
+            setHasConfirmed(myConfirmed);
+            setSubmitted(myPicks.size > 0 || myUnavailable || myConfirmed);
           }
         }
       } else if (!cancelled) {
@@ -821,21 +875,63 @@ function Booking() {
     fn();
   };
 
+  const freeMinutes = (key: string) => {
+    const { day, hour } = splitHourKey(key);
+    return HOUR_CELLS.filter((minute) => !busyCells.has(cellKey(day, hour * 60 + minute)));
+  };
+
+  const setHourMinutes = (key: string, minutes: number[]) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (minutes.length) next.set(key, minutes);
+      else next.delete(key);
+      return next;
+    });
+
+  // A confirmed session must be changed by the trainer: replacing the picks here
+  // would leave the booked session behind with no matching selection.
+  const requestEdit = () => {
+    if (hasConfirmed) {
+      setToast({
+        title: "이미 확정된 시간이 있어요",
+        sub: "변경이 필요하면 트레이너에게 말씀해 주세요.",
+      });
+      setTimeout(() => setToast(null), 2800);
+      return;
+    }
+    setEditConfirm(true);
+  };
+
+  // First tap picks the whole hour and opens its 10-minute cells; tapping the
+  // open hour again clears it.
   const toggle = (key: string) => {
     requireAuth(() => {
       if (bookingSchedule?.closedKeys.has(key)) return;
       if (submitted) {
-        setEditConfirm(true);
+        requestEdit();
         return;
       }
-      if (unavailable) return;
-      setSelected((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
+      if (unavailable || isOwnerTrainer) return;
+      if (!selected.has(key)) {
+        setHourMinutes(key, freeMinutes(key));
+        setActiveHour(key);
+      } else if (activeHour === key) {
+        setHourMinutes(key, []);
+        setActiveHour(null);
+      } else {
+        setActiveHour(key);
+      }
     });
+  };
+
+  const toggleMinute = (key: string, minute: number) => {
+    const current = selected.get(key) ?? [];
+    setHourMinutes(
+      key,
+      current.includes(minute)
+        ? current.filter((value) => value !== minute)
+        : [...current, minute].sort((a, b) => a - b),
+    );
   };
 
   const onUnavailableClick = () =>
@@ -909,56 +1005,97 @@ function Booking() {
       });
   };
 
-  const persistSelections = async (markUnavailable: boolean, picks: string[]) => {
+  /** Returns an error message, or null when the response was saved. */
+  const persistSelections = async (markUnavailable: boolean, picks: Picks) => {
     if (!user || String(user.id).startsWith("virtual-") || !registeredRoster || !bookingSchedule)
-      return;
-    try {
-      await supabase
-        .from("student_selections" as never)
-        .delete()
-        .eq("schedule_id", bookingSchedule.id)
-        .eq("student_user_id", user.id);
-      if (markUnavailable) {
-        await supabase.from("student_selections" as never).insert({
-          schedule_id: bookingSchedule.id,
-          student_user_id: user.id,
-          student_name: registeredRoster.student_name,
-          status: "unavailable",
-        } as never);
-      } else if (picks.length) {
-        const rows = picks
-          .map((key) => bookingSchedule.slotIds[key])
-          .filter((slotId): slotId is string => !!slotId)
-          .map((slotId) => ({
-            schedule_id: bookingSchedule.id,
-            slot_id: slotId,
-            student_user_id: user.id,
-            student_name: registeredRoster.student_name,
-            status: "selected",
-          }));
-        if (rows.length) await supabase.from("student_selections" as never).insert(rows as never);
-      }
-    } catch {}
+      return null;
+    const failed = "저장하지 못했어요. 잠시 후 다시 제출해 주세요.";
+    // The trainer may have confirmed a time while this page was open.
+    const { data: confirmedRows, error: checkError } = await supabase
+      .from("student_selections" as never)
+      .select("id")
+      .eq("schedule_id", bookingSchedule.id)
+      .eq("student_user_id", user.id)
+      .eq("status", "confirmed")
+      .limit(1);
+    if (checkError) return failed;
+    if (confirmedRows?.length) {
+      setHasConfirmed(true);
+      return "그사이 시간이 확정됐어요. 변경은 트레이너에게 말씀해 주세요.";
+    }
+
+    const base = {
+      schedule_id: bookingSchedule.id,
+      student_user_id: user.id,
+      student_name: registeredRoster.student_name,
+    };
+    const rows = markUnavailable
+      ? [{ ...base, status: "unavailable" }]
+      : [...picks].flatMap(([key, minutes]) => {
+          const slotId = bookingSchedule.slotIds[key];
+          return slotId
+            ? [{ ...base, slot_id: slotId, status: "selected", available_minutes: minutes }]
+            : [];
+        });
+    const { error: deleteError } = await supabase
+      .from("student_selections" as never)
+      .delete()
+      .eq("schedule_id", bookingSchedule.id)
+      .eq("student_user_id", user.id);
+    if (deleteError) return failed;
+    if (!rows.length) return null;
+    const { error: insertError } = await supabase
+      .from("student_selections" as never)
+      .insert(rows as never);
+    return insertError ? failed : null;
+  };
+
+  /** Saves the response and only then shows it as delivered. */
+  const submitResponse = async (markUnavailable: boolean, picks: Picks, doneTitle: string) => {
+    setSubmitting(true);
+    const error = await persistSelections(markUnavailable, picks).catch(
+      () => "저장하지 못했어요. 잠시 후 다시 제출해 주세요.",
+    );
+    setSubmitting(false);
+    setToast(error ? { title: "전달하지 못했어요", sub: error } : { title: doneTitle });
+    setTimeout(() => setToast(null), error ? 3600 : 2400);
+    if (error) return false;
+    setSubmitted(true);
+    setActiveHour(null);
+    trackEvent("Booking Availability Submitted", {
+      unavailable: markUnavailable,
+      selected_slot_count: picks.size,
+    });
+    return true;
   };
 
   const confirmUnavailable = () => {
     setUnavailable(true);
-    setSelected(new Set());
+    setSelected(new Map());
     setConfirmUnavail(false);
-    void persistSelections(true, []);
     // 팝업 확인 즉시 제출 처리
-    setSubmitted(true);
-    trackEvent("Booking Availability Submitted", {
-      unavailable: true,
-      selected_slot_count: 0,
-    });
-    setToast({ title: "‘이번 주 PT 불가’로 전달했어요" });
-    setTimeout(() => setToast(null), 2400);
+    void submitResponse(true, new Map(), "‘이번 주 PT 불가’로 전달했어요");
   };
 
-  const selectedList = useMemo(() => Array.from(selected), [selected]);
+  const sessionMinutes = defaultSessionMinutes(isOt);
+  const selectedList = useMemo(() => {
+    const order = (key: string) => {
+      const { day, hour } = splitHourKey(key);
+      return DAYS.indexOf(day) * 24 + hour;
+    };
+    return Array.from(selected.keys()).sort((a, b) => order(a) - order(b));
+  }, [selected]);
   const hasEmpty = useMemo(() => selectedList.some((k) => !demand[k]), [selectedList, demand]);
-  const fivePlus = selectedList.length >= 5;
+  // Counted in minutes so that splitting hours into small pieces earns nothing extra.
+  const fivePlus =
+    [...selected.values()].reduce((sum, minutes) => sum + minutes.length * 10, 0) >= 5 * 60;
+  const fitsSession = useMemo(() => {
+    const cells = [...selected].flatMap(([key, minutes]) => {
+      const { day, hour } = splitHourKey(key);
+      return minutes.map((minute) => cellKey(day, hour * 60 + minute));
+    });
+    return possibleStarts(cells, sessionMinutes).length > 0;
+  }, [selected, sessionMinutes]);
 
   const showPointToast = (amount: number, reason: string, nextTotal?: number) => {
     setToast({ title: `+${amount}P 적립!`, sub: reason });
@@ -1024,25 +1161,28 @@ function Booking() {
 
   const handleSubmit = () =>
     requireAuth(async () => {
-      setSubmitted(true);
-      setToast({
-        title: unavailable
+      if (!unavailable && !fitsSession) {
+        setToast({
+          title: `${sessionMinutes}분 이상 이어지게 골라주세요`,
+          sub: `${isOt ? "OT" : "PT"}는 한 번에 ${sessionMinutes}분 진행돼요.`,
+        });
+        setTimeout(() => setToast(null), 2800);
+        return;
+      }
+      const saved = await submitResponse(
+        unavailable,
+        selected,
+        unavailable
           ? "‘이번 주 PT 불가’로 전달했어요"
           : `${selectedList.length}개 시간이 트레이너에게 전달됐어요`,
-      });
-      setTimeout(() => setToast(null), 2400);
-
-      void persistSelections(unavailable, selectedList);
-      trackEvent("Booking Availability Submitted", {
-        unavailable,
-        selected_slot_count: selectedList.length,
-      });
+      );
+      if (!saved) return;
 
       if (!unavailable && user && !String(user.id).startsWith("virtual-")) {
         if (hasEmpty) {
           void awardPointReason("empty_slot", "\ube44\uc5b4\uc788\ub358 \uc2dc\uac04\uc744 \uace8\ub77c\uc92c\uc5b4\uc694", 1200);
         } else if (fivePlus) {
-          void awardPointReason("five_or_more", "5\uac1c \uc774\uc0c1 \uace8\ub77c\uc92c\uc5b4\uc694", 1800);
+          void awardPointReason("five_or_more", "5시간 이상 골라줬어요", 1800);
         }
       } else if (!unavailable && (hasEmpty || fivePlus)) {
         // virtual user: simulate point gain locally
@@ -1052,7 +1192,7 @@ function Booking() {
             () =>
               showPointToast(
                 gain,
-                hasEmpty ? "비어있던 시간을 골라줬어요 ☕" : "5개 이상 골라줬어요 ☕",
+                hasEmpty ? "비어있던 시간을 골라줬어요 ☕" : "5시간 이상 골라줬어요 ☕",
               ),
             1200,
           );
@@ -1240,6 +1380,13 @@ function Booking() {
                 색이 진할수록 다른 학생들이 많이 선택한 시간이에요. 트레이너님이 모두 모아 가장 잘
                 맞는 시간으로 확정해 드려요.
               </p>
+              {!isOwnerTrainer && (
+                <p className="mt-2 text-[13.5px] font-bold text-ink leading-relaxed">
+                  {isOt
+                    ? "PT 일정이 잡히고 남은 시간이에요. OT는 20분이면 충분해요."
+                    : "시간을 누르면 10분 단위로 조정할 수 있어요. PT는 50분이고, 정각에 시작하지 않을 수 있어요."}
+                </p>
+              )}
             </div>
             {isOwnerTrainer ? (
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -1275,7 +1422,7 @@ function Booking() {
               </div>
             ) : submitted ? (
               <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[oklch(0.95_0.05_160)] text-[oklch(0.40_0.12_160)] text-[12px] font-extrabold">
-                <Check className="h-3.5 w-3.5" /> 제출 완료 · 상시 수정 가능
+                <Check className="h-3.5 w-3.5" /> {hasConfirmed ? "시간 확정됨" : "제출 완료 · 상시 수정 가능"}
               </span>
             ) : selectedList.length > 0 && !unavailable ? (
               <span className="inline-flex items-center h-7 px-3 rounded-full bg-ink text-white text-[12px] font-bold tabular-nums">
@@ -1301,7 +1448,7 @@ function Booking() {
               </div>
               <p className="mt-0.5 text-[12px] text-ink-soft leading-relaxed">
                 <b className="text-ink">아무도 선택 안 한 시간</b>을 고르거나{" "}
-                <b className="text-ink">5개 이상</b>을 선택하면 +10P. 모아서 커피 한 잔 ☕
+                <b className="text-ink">5시간 이상</b>을 선택하면 +10P. 모아서 커피 한 잔 ☕
               </p>
               {!submitted && (hasEmpty || fivePlus) && weekPoints < 10 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1312,7 +1459,7 @@ function Booking() {
                   )}
                   {fivePlus && (
                     <span className="inline-flex items-center gap-1 px-2 h-6 rounded-full bg-surface-muted text-ink text-[11px] font-extrabold ring-1 ring-border">
-                      <Sparkles className="h-3 w-3" /> 5개 이상 +10P 가능
+                      <Sparkles className="h-3 w-3" /> 5시간 이상 +10P 가능
                     </span>
                   )}
                 </div>
@@ -1353,11 +1500,16 @@ function Booking() {
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="h-3 w-3" /> 닫힘
               </span>
+              {isOt && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded-sm bg-muted-foreground/30" /> 예약됨
+                </span>
+              )}
             </div>
           </div>
 
           {/* Unified responsive timetable — 7 days × hours, larger touch cells on mobile */}
-          <div className={`pb-32 -mx-5 sm:mx-0 ${unavailable ? "opacity-40 pointer-events-none" : ""}`}>
+          <div className={`pb-48 -mx-5 sm:mx-0 ${unavailable ? "opacity-40 pointer-events-none" : ""}`}>
             <div className="mt-4 overflow-hidden rounded-none border-y border-x-0 border-border sm:rounded-2xl sm:border-x">
               <div className="grid grid-cols-[32px_repeat(7,minmax(0,1fr))] bg-surface-muted border-b border-border sm:grid-cols-[44px_repeat(7,1fr)]">
                 <div className="p-1.5 sm:p-2 text-[10px] text-muted-foreground font-bold text-center">
@@ -1383,26 +1535,52 @@ function Booking() {
                     {DAYS.map((d, dayIndex) => {
                       const key = `${d}-${h}`;
                       const outsideHours = h < bookingStartHour || h >= bookingEndHour;
+                      const free = freeMinutes(key);
                       const closed =
                         outsideHours ||
                         defaultClosedSlots.has(`${dayIndex}-${h}`) ||
-                        (bookingSchedule?.closedKeys.has(key) ?? false);
-                      const isMine = selected.has(key);
+                        (bookingSchedule?.closedKeys.has(key) ?? false) ||
+                        free.length === 0;
+                      const mine = selected.get(key) ?? [];
+                      const isMine = mine.length > 0;
+                      const wholeHour = mine.length === HOUR_CELLS.length;
+                      const showCells =
+                        !closed && !wholeHour && (isMine || free.length < HOUR_CELLS.length);
                       const dem = demand[key] ?? 0;
-                      const lvl = heatLevel(dem, isMine);
+                      const lvl = heatLevel(dem, wholeHour);
                       return (
                         <button
                           key={key}
                           disabled={closed}
+                          aria-label={
+                            isMine ? `${pickLabel(key, mine)} 선택됨` : pickLabel(key, HOUR_CELLS)
+                          }
+                          aria-pressed={isMine}
                           onClick={() => toggle(key)}
                           className={`relative h-12 sm:h-10 border-b border-l border-border transition group
                         ${closed ? "bg-muted text-muted-foreground/60 cursor-not-allowed" : `heat-${lvl} ${submitted ? "cursor-not-allowed opacity-80" : "active:scale-[0.97] hover:ring-2 hover:ring-ink/40 hover:ring-inset"}`}
                         ${!closed && isMine ? "ring-2 ring-ink ring-inset z-10" : ""}
                       `}
                         >
+                          {showCells && (
+                            <span className="absolute inset-0.5 flex" aria-hidden>
+                              {HOUR_CELLS.map((minute) => (
+                                <span
+                                  key={minute}
+                                  className={`flex-1 ${
+                                    mine.includes(minute)
+                                      ? "bg-primary"
+                                      : free.includes(minute)
+                                        ? ""
+                                        : "bg-muted-foreground/30"
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                          )}
                           {closed ? (
                             <Lock className="absolute inset-0 m-auto h-3 w-3 text-muted-foreground/60" />
-                          ) : isMine ? (
+                          ) : wholeHour ? (
                             <Check className="absolute inset-0 m-auto h-4 w-4 text-white" />
                           ) : null}
                         </button>
@@ -1413,7 +1591,7 @@ function Booking() {
               </div>
             </div>
             <p className="mt-2 text-center text-[11px] text-ink-soft sm:hidden">
-              셀을 탭해서 가능한 시간을 골라주세요. 가로로 한 화면에 보여요.
+              셀을 탭하면 한 시간이 선택되고, 아래에서 10분씩 조정할 수 있어요.
             </p>
           </div>
         </div>
@@ -1550,9 +1728,12 @@ function Booking() {
           const willEarn = !unavailable && !submitted && weekPoints < 10 && (hasEmpty || fivePlus);
           const earnMsg = hasEmpty
             ? "🎉 축하해요! 아무도 선택 안 한 시간을 골라주셔서 10포인트를 선물받습니다!"
-            : "🎉 축하해요! 5개 이상 시간을 선택하셔서 10포인트를 선물받습니다!";
+            : "🎉 축하해요! 5시간 이상 선택하셔서 10포인트를 선물받습니다!";
           return (
-            <div data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
+            <div
+              data-bottom-floating={activeHour && !submitted && !unavailable ? "tall" : ""}
+              className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]"
+            >
               {willEarn && (
                 <div className="absolute -top-9 left-1/2 -translate-x-1/2 z-10 w-[min(680px,calc(100vw-32px))]">
                   <div className="rounded-full bg-emerald-500 text-white text-[12px] font-extrabold px-4 h-8 inline-flex items-center justify-center w-full shadow-pop whitespace-nowrap overflow-hidden">
@@ -1561,8 +1742,34 @@ function Booking() {
                 </div>
               )}
               <div
-                className={`rounded-2xl bg-ink text-white shadow-pink p-3 flex items-center gap-2.5 transition ${willEarn ? "ring-2 ring-emerald-500" : ""}`}
+                className={`rounded-2xl bg-ink text-white shadow-pink p-3 transition ${willEarn ? "ring-2 ring-emerald-500" : ""}`}
               >
+                {activeHour && !submitted && !unavailable && (
+                  <div className="mb-2.5 flex items-center gap-2" role="group" aria-label="10분 단위 선택">
+                    <span className="shrink-0 text-[12.5px] font-extrabold tabular-nums">
+                      {pickLabel(activeHour, HOUR_CELLS)}
+                    </span>
+                    <div className="grid flex-1 grid-cols-6 gap-1">
+                      {HOUR_CELLS.map((minute) => {
+                        const on = selected.get(activeHour)?.includes(minute) ?? false;
+                        return (
+                          <button
+                            key={minute}
+                            type="button"
+                            aria-pressed={on}
+                            aria-label={`${minute}분부터 10분`}
+                            disabled={!freeMinutes(activeHour).includes(minute)}
+                            onClick={() => toggleMinute(activeHour, minute)}
+                            className={`h-10 rounded-lg text-[12px] font-extrabold tabular-nums transition disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/25 disabled:line-through ${on ? "bg-primary text-white" : "bg-white/15 text-white/70 hover:bg-white/25"}`}
+                          >
+                            :{String(minute).padStart(2, "0")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center gap-2.5">
                 <div
                   className={`flex-1 min-w-0 flex items-center gap-2.5 transition ${submitted ? "opacity-55 pointer-events-none" : ""}`}
                 >
@@ -1596,15 +1803,14 @@ function Booking() {
                             key={s}
                             className="shrink-0 inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 rounded-full bg-white/15 text-white text-[12px] font-bold"
                           >
-                            {s.replace("-", " ")}시
+                            <button type="button" onClick={() => setActiveHour(s)}>
+                              {pickLabel(s, selected.get(s) ?? [])}
+                            </button>
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelected((p) => {
-                                  const n = new Set(p);
-                                  n.delete(s);
-                                  return n;
-                                });
+                              aria-label="선택 취소"
+                              onClick={() => {
+                                setHourMinutes(s, []);
+                                if (activeHour === s) setActiveHour(null);
                               }}
                               className="opacity-70 hover:opacity-100"
                             >
@@ -1619,14 +1825,15 @@ function Booking() {
 
                 <button
                   onClick={() => {
-                    if (submitted) setEditConfirm(true);
+                    if (submitted) requestEdit();
                     else handleSubmit();
                   }}
-                  disabled={!submitted && !unavailable && selectedList.length === 0}
+                  disabled={submitting || (!submitted && !unavailable && selectedList.length === 0)}
                   className="h-11 px-4 rounded-xl bg-primary text-white text-[13px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-40 hover:brightness-110"
                 >
                   {submitted ? "수정 제출" : "제출"} <Check className="h-4 w-4" />
                 </button>
+                </div>
               </div>
               <div className="mt-1.5 flex items-center gap-1 text-[11px] text-ink-soft justify-center">
                 <Info className="h-3 w-3" />
@@ -1776,7 +1983,7 @@ function Booking() {
                   key={s}
                   className="inline-flex items-center h-7 px-2.5 rounded-full bg-surface-muted border border-border text-ink text-[12px] font-bold"
                 >
-                  {s.replace("-", " ")}시
+                  {pickLabel(s, selected.get(s) ?? [])}
                 </span>
               ))}
             </div>
@@ -1792,7 +1999,7 @@ function Booking() {
               onClick={() => {
                 if (unavailable) {
                   setUnavailable(false);
-                  setSelected(new Set());
+                  setSelected(new Map());
                 }
                 setSubmitted(false);
                 setEditConfirm(false);
