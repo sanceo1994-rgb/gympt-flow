@@ -379,6 +379,7 @@ export type Database = {
       pt_sessions: {
         Row: {
           created_at: string
+          duration_minutes: number
           id: string
           note: string | null
           roster_id: string
@@ -390,6 +391,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          duration_minutes?: number
           id?: string
           note?: string | null
           roster_id: string
@@ -401,6 +403,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          duration_minutes?: number
           id?: string
           note?: string | null
           roster_id?: string
@@ -480,9 +483,11 @@ export type Database = {
           day: string | null
           from_day: string | null
           from_hour: number | null
+          from_minute: number
           hour: number | null
           id: string
           kind: string
+          minute: number
           schedule_id: string
           trainer_id: string
           who: string | null
@@ -493,9 +498,11 @@ export type Database = {
           day?: string | null
           from_day?: string | null
           from_hour?: number | null
+          from_minute?: number
           hour?: number | null
           id?: string
           kind: string
+          minute?: number
           schedule_id: string
           trainer_id: string
           who?: string | null
@@ -506,9 +513,11 @@ export type Database = {
           day?: string | null
           from_day?: string | null
           from_hour?: number | null
+          from_minute?: number
           hour?: number | null
           id?: string
           kind?: string
+          minute?: number
           schedule_id?: string
           trainer_id?: string
           who?: string | null
@@ -1408,7 +1417,13 @@ export type Database = {
     }
     Functions: {
       assign_unregistered_roster: {
-        Args: { p_roster_id: string; p_schedule_id: string; p_slot_id: string }
+        Args: {
+          p_duration_minutes?: number
+          p_roster_id: string
+          p_schedule_id: string
+          p_slot_id: string
+          p_start_minute?: number
+        }
         Returns: undefined
       }
       cancel_confirmed_assignment: {

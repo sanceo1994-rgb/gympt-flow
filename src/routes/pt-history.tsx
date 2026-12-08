@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { pickDisplayName } from "@/lib/display-name";
+import { formatClockRange } from "@/lib/maximize-schedule";
 
 export const Route = createFileRoute("/pt-history")({
   head: () => ({ meta: [{ title: "내 PT 내역 - 픽짐피티" }] }),
@@ -17,6 +18,7 @@ type Status = "완료" | "취소" | "당일 취소" | "예정";
 type SessionRow = {
   id: string;
   scheduled_at: string;
+  duration_minutes: number;
   status: string;
   note: string | null;
   trainers: { name: string; gym: string | null } | { name: string; gym: string | null }[] | null;
@@ -58,7 +60,10 @@ function historyRow(session: SessionRow): Row {
   return {
     id: session.id,
     date: `${String(scheduled.getFullYear()).slice(2)}.${String(scheduled.getMonth() + 1).padStart(2, "0")}.${String(scheduled.getDate()).padStart(2, "0")} (${DAY_NAMES[scheduled.getDay()]})`,
-    time: `${String(scheduled.getHours()).padStart(2, "0")}:${String(scheduled.getMinutes()).padStart(2, "0")}`,
+    time: formatClockRange(
+      scheduled.getHours() * 60 + scheduled.getMinutes(),
+      session.duration_minutes,
+    ),
     trainer: pickDisplayName(trainer?.name) ?? "트레이너",
     gym: trainer?.gym || "소속 센터",
     status,
@@ -102,7 +107,7 @@ function PTHistory() {
       const [{ data: sessions }, { data: roster }] = await Promise.all([
         supabase
           .from("pt_sessions")
-          .select("id,scheduled_at,status,note,trainers(name,gym)")
+          .select("id,scheduled_at,duration_minutes,status,note,trainers(name,gym)")
           .eq("student_user_id", user.id)
           .order("scheduled_at", { ascending: false }),
         supabase

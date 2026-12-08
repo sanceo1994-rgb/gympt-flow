@@ -26,11 +26,20 @@ another agent's changes just because they are uncommitted.
   `trainer_profiles`, which 13 migrations and the app use (see the drift section
   below), and `20260618190000` seeds test accounts. Build a schema-only baseline
   from the live dev schema first. A dry run does not detect this.
-- **Scheduling prototypes**: `/test` (member status: regular 50 min, OT 20 min,
-  10-minute starts) and `/test1` (minute adjustment at confirmation) are
-  in-memory demos, not connected to the database. Proposed real design: keep
-  `time_slots` hourly, add `pt_sessions.duration_minutes` and an overlap
-  exclusion constraint.
+- **Minute-precise sessions are live on dev** (`20261208055810`). Students still
+  pick whole hours; `time_slots` is unchanged. Start minute and length exist only
+  on `pt_sessions` (`scheduled_at`, `duration_minutes`) and a session always starts
+  inside the hour of its confirmed slot. `pt_sessions_no_trainer_overlap` rejects
+  double-booking (error `23P01`). Defaults: PT 50 min, OT 20 min. OT is derived
+  from the `[OT]` memo tag or 0/0 sessions: `isOtMember()` and `is_ot_member()`
+  must stay in step. Recommendation logic: `allocateSessions()`.
+- `/test` and `/test1` are the old in-memory prototypes and can be removed once
+  the owner has accepted the real screens.
+- **Session times were stored 9 hours late** (Korean hour saved as UTC). The RPCs
+  now use `slot_starts_at()` (Asia/Seoul) and 17 dev rows were corrected. Three
+  past rows (2026-06-23 to 06-26) could not be proven wrong and were left as is.
+- The new screens were checked against a local stand-in database, not yet with a
+  signed-in account on the dev project.
 - The build and `npx tsc --noEmit` both pass with no errors (2026-12-08).
 
 ## Current database state
@@ -41,7 +50,7 @@ another agent's changes just because they are uncommitted.
   `20260512065037` through `20260622015032`; the workflow reports no unexplained
   historical migration gap.
 - Remote migration history currently matches local through
-  `20260701145309_add_ad_business_fields.sql` (checked 2026-12-08).
+  `20261208055810_add_session_duration_and_overlap_guard.sql` (checked 2026-12-08).
 - `20260630160432` keeps annual billing at 30% off and adds the next referral
   discount layer: `subscription_discounts`, `validate_referral_code(...)`, and
   `calculate_trainer_subscription_price(...)`. The pricing RPC applies annual

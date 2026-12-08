@@ -51,6 +51,7 @@ export const Route = createFileRoute("/profile")({
 type WeeklySession = {
   id: string;
   scheduledAt: string;
+  durationMinutes?: number;
   status: string;
   counterpart: string;
   dayKey?: string;
@@ -120,6 +121,7 @@ type PendingRequest = {
 type TrainerSessionRow = {
   id: string;
   scheduled_at: string;
+  duration_minutes: number;
   status: string;
   note: string | null;
   student_rosters:
@@ -131,6 +133,7 @@ type TrainerSessionRow = {
 type StudentSessionRow = {
   id: string;
   scheduled_at: string;
+  duration_minutes: number;
   status: string;
   note: string | null;
   trainers: { name: string; gym: string | null } | { name: string; gym: string | null }[] | null;
@@ -138,6 +141,18 @@ type StudentSessionRow = {
 
 function relationOne<T>(value: T | T[] | null): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+// Confirmed selections only know the hour; the actual start minute is on the
+// session that begins within that hour.
+function sessionWithinHour<T extends { scheduled_at: string; status: string }>(
+  sessions: T[],
+  slotStart: Date,
+) {
+  return sessions.find((session) => {
+    const offset = new Date(session.scheduled_at).getTime() - slotStart.getTime();
+    return session.status !== "cancelled" && offset >= 0 && offset < 3_600_000;
+  });
 }
 
 function effectiveSessionStatus(status: string, scheduledAt: string) {
@@ -483,6 +498,17 @@ function ProfilePage() {
             ).data
           : null;
 
+        const { data: weekSessionRows } = await supabase
+          .from("pt_sessions")
+          .select(
+            "id,scheduled_at,duration_minutes,status,note,student_rosters(student_name,student_user_id)",
+          )
+          .eq("trainer_id", trainerRow.id)
+          .gte("scheduled_at", trainerWeekStart.toISOString())
+          .lt("scheduled_at", trainerWeekEnd.toISOString())
+          .order("scheduled_at", { ascending: true });
+        const weekSessions = (weekSessionRows ?? []) as TrainerSessionRow[];
+
         const confirmedSessions: WeeklySession[] = [];
         if (schedule) {
           const { data: confirmedSelections } = await supabase
@@ -527,34 +553,32 @@ function ProfilePage() {
             if (!selection.slot_id) continue;
             const slot = slotById.get(selection.slot_id);
             if (!slot) continue;
-            const scheduledAt = makeWeekSlotDate(
-              trainerWeekStart,
-              slot.day_of_week,
-              slot.hour,
-            ).toISOString();
+            const slotStart = makeWeekSlotDate(trainerWeekStart, slot.day_of_week, slot.hour);
+            const session = sessionWithinHour(
+              weekSessions.filter(
+                (row) =>
+                  relationOne(row.student_rosters)?.student_user_id === selection.student_user_id,
+              ),
+              slotStart,
+            );
+            const startsAt = session ? new Date(session.scheduled_at) : slotStart;
             confirmedSessions.push({
               id: selection.id,
-              scheduledAt,
+              scheduledAt: startsAt.toISOString(),
+              durationMinutes: session?.duration_minutes,
               status: "scheduled",
               counterpart: selection.student_name,
               dayKey: dayKeys[slot.day_of_week],
-              timeLabel: `${String(slot.hour).padStart(2, "0")}:00`,
+              timeLabel: `${String(slot.hour).padStart(2, "0")}:${String(startsAt.getMinutes()).padStart(2, "0")}`,
               avatarUrl: avatarByUserId.get(selection.student_user_id) ?? null,
               note: null,
             });
           }
         }
 
-        const { data: fallbackSessions } = await supabase
-          .from("pt_sessions")
-          .select("id,scheduled_at,status,note,student_rosters(student_name,student_user_id)")
-          .eq("trainer_id", trainerRow.id)
-          .gte("scheduled_at", trainerWeekStart.toISOString())
-          .lt("scheduled_at", trainerWeekEnd.toISOString())
-          .order("scheduled_at", { ascending: true });
         if (!cancelled) {
           const confirmedNames = new Set(confirmedSessions.map((session) => session.counterpart));
-          const unregisteredManualSessions = ((fallbackSessions ?? []) as TrainerSessionRow[])
+          const unregisteredManualSessions = weekSessions
             .filter((session) => {
               const roster = relationOne(session.student_rosters);
               if (!roster) return true;
@@ -563,6 +587,7 @@ function ProfilePage() {
             .map((session) => ({
               id: session.id,
               scheduledAt: session.scheduled_at,
+              durationMinutes: session.duration_minutes,
               status: session.status,
               counterpart:
                 relationOne(session.student_rosters)?.student_name ?? "학생 이름 확인 필요",
@@ -661,6 +686,13 @@ function ProfilePage() {
                     .in("id", confirmedSlotIds)
                 : { data: [] as { id: string; day_of_week: number; hour: number }[] };
               const slotById = new Map((confirmedSlots ?? []).map((slot) => [slot.id, slot]));
+              const { data: ownSessions } = confirmedRows.length
+                ? await supabase
+                    .from("pt_sessions")
+                    .select("scheduled_at,status")
+                    .eq("student_user_id", user.id)
+                    .gte("scheduled_at", weekStart.toISOString())
+                : { data: [] as { scheduled_at: string; status: string }[] };
               const confirmedBySchedule = new Map<string, string>();
               for (const row of confirmedRows) {
                 if (!row.slot_id) continue;
@@ -672,7 +704,11 @@ function ProfilePage() {
                   slot.day_of_week,
                   slot.hour,
                 );
-                confirmedBySchedule.set(row.schedule_id, confirmedDate.toISOString());
+                confirmedBySchedule.set(
+                  row.schedule_id,
+                  sessionWithinHour(ownSessions ?? [], confirmedDate)?.scheduled_at ??
+                    confirmedDate.toISOString(),
+                );
               }
               if (!cancelled) {
                 setPendingRequests(
@@ -695,14 +731,14 @@ function ProfilePage() {
         const [{ data: sessions }, { data: recent }] = await Promise.all([
           supabase
             .from("pt_sessions")
-            .select("id,scheduled_at,status,note,trainers(name,gym)")
+            .select("id,scheduled_at,duration_minutes,status,note,trainers(name,gym)")
             .eq("student_user_id", user.id)
             .neq("status", "cancelled")
             .gte("scheduled_at", new Date().toISOString())
             .order("scheduled_at", { ascending: true }),
           supabase
             .from("pt_sessions")
-            .select("id,scheduled_at,status,note,trainers(name,gym)")
+            .select("id,scheduled_at,duration_minutes,status,note,trainers(name,gym)")
             .eq("student_user_id", user.id)
             .lte("scheduled_at", new Date().toISOString())
             .order("scheduled_at", { ascending: false })
@@ -715,6 +751,7 @@ function ProfilePage() {
               return {
                 id: session.id,
                 scheduledAt: session.scheduled_at,
+                durationMinutes: session.duration_minutes,
                 status: effectiveSessionStatus(session.status, session.scheduled_at),
                 counterpart: pickDisplayName(trainer?.name) ?? "트레이너",
                 gym: trainer?.gym ?? null,
@@ -728,6 +765,7 @@ function ProfilePage() {
             return {
               id: recentRow.id,
               scheduledAt: recentRow.scheduled_at,
+              durationMinutes: recentRow.duration_minutes,
               status: effectiveSessionStatus(recentRow.status, recentRow.scheduled_at),
               counterpart: pickDisplayName(recentTrainer?.name) ?? "트레이너",
               gym: recentTrainer?.gym ?? null,
@@ -1590,7 +1628,7 @@ function TrainerWeeklySchedule({
                                 ? "bg-white/5 text-white/50"
                                 : "bg-primary/15 text-primary"
                             }`}
-                            title={`${session.counterpart} 회원`}
+                            title={`${session.counterpart} 회원${session.durationMinutes ? ` · ${session.durationMinutes}분` : ""}`}
                           >
                             {session.avatarUrl ? (
                               <img
@@ -1691,6 +1729,7 @@ function StudentWeeklyInsight({
                 </h2>
                 <p className="mt-2 text-[12.5px] text-white/65">
                   {nextSession?.counterpart} 트레이너{nextSession?.gym ? ` · ${nextSession.gym}` : ""}
+                  {nextSession?.durationMinutes ? ` · ${nextSession.durationMinutes}분 수업` : ""}
                 </p>
               </>
             ) : (
@@ -1748,6 +1787,7 @@ function StudentWeeklyInsight({
                       <p className="mt-1.5 text-[12.5px] font-semibold text-ink-soft">
                         {session.counterpart} 트레이너
                         {session.gym ? ` · ${session.gym}` : ""}
+                        {session.durationMinutes ? ` · ${session.durationMinutes}분` : ""}
                       </p>
                     </div>
                     {index === 0 && (
@@ -1803,6 +1843,7 @@ function StudentWeeklyInsight({
                       <p className="mt-1.5 text-[12.5px] font-semibold text-ink-soft">
                         {session.counterpart} 트레이너
                         {session.gym ? ` · ${session.gym}` : ""}
+                        {session.durationMinutes ? ` · ${session.durationMinutes}분` : ""}
                       </p>
                     </div>
                     <span className="inline-flex h-7 shrink-0 items-center rounded-full bg-primary/[0.08] px-2.5 text-[11.5px] font-extrabold text-primary">

@@ -41,7 +41,18 @@ import {
 } from "@/components/ui/sheet";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import { maximizeScheduleAssignments, type MatchingSlot } from "@/lib/maximize-schedule";
+import {
+  allocateSessions,
+  defaultSessionMinutes,
+  formatClock,
+  formatClockRange,
+  isOtMember,
+  SESSION_LENGTH_OPTIONS,
+  sessionsOverlap,
+  START_STEP_MINUTES,
+  type MatchingSlot,
+  type TimedSession,
+} from "@/lib/maximize-schedule";
 import { pickDisplayName } from "@/lib/display-name";
 import { trackEvent } from "@/lib/analytics";
 import { OnboardingTour, type TourStep } from "@/components/OnboardingTour";
@@ -239,6 +250,14 @@ function StudentNameBadge({
   );
 }
 
+function OtChip() {
+  return (
+    <span className="ml-1 rounded-full border border-[#F4D56D] bg-[#FFF2C7] px-1.5 py-0.5 text-[9px] font-black text-[#8A5A00]">
+      OT
+    </span>
+  );
+}
+
 const WEEK_LABELS = ["이번 주", "다음 주", "다다음 주", "3주 뒤", "4주 뒤"];
 
 type Status = "응답완료" | "응답대기" | "불가" | "미가입" | "미발송";
@@ -251,6 +270,7 @@ type Student = {
   remaining: number;
   total: number;
   joinedAt: string;
+  isOt: boolean;
   studentUserId?: string | null;
   rosterId?: string;
 };
@@ -274,19 +294,19 @@ type ActivityItem =
   // 트레이너가 가장 처음 이번 주 가능 시간 요청을 발송한 시점.
   | { kind: "request"; count: number; when: string }
   // 트레이너가 아직 미확정인 학생을 수동으로 처음 배정·확정한 경우.
-  | { kind: "manual"; who: string; day: string; hour: number; when: string }
+  | { kind: "manual"; who: string; day: string; start: number; when: string }
   // 이미 확정돼 있던 학생을 다른 시간으로 옮긴 경우(확정된 일정 변경).
   | {
       kind: "reschedule";
       who: string;
       fromDay: string;
-      fromHour: number;
+      fromStart: number;
       toDay: string;
-      toHour: number;
+      toStart: number;
       when: string;
     }
   // 트레이너가 확정된(아직 지나지 않은) 일정을 완전히 취소한 경우.
-  | { kind: "cancel_confirmed"; who: string; day: string; hour: number; when: string }
+  | { kind: "cancel_confirmed"; who: string; day: string; start: number; when: string }
   // 실제 시작 시각이 지난 확정 PT — pt_sessions에서 파생, 메모 버튼 제공.
   | {
       kind: "completed";
@@ -440,7 +460,59 @@ function sortPickLabels(picks: string[]) {
   });
 }
 
-type Assignment = { name: string; day: string; hour: number; method: "auto" | "manual" };
+// start는 자정부터의 분. 학생은 시간 단위로만 고르고, 분 단위는 배정·확정에만 존재한다.
+type Assignment = TimedSession & { name: string; method: "auto" | "manual" };
+
+function slotKeyOf(assignment: TimedSession) {
+  return `${assignment.day}-${Math.floor(assignment.start / 60)}`;
+}
+
+// 확정된 수업은 그대로 두고, 응답한 나머지 학생만 빈 시간에 추천 배정한다.
+function recommendAssignments(
+  students: Student[],
+  slots: MatchingSlot[],
+  confirmed: Assignment[],
+) {
+  const confirmedNames = new Set(confirmed.map((a) => a.name));
+  const responded = students.filter((student) => student.status === "응답완료");
+  const { assignments, unassigned } = allocateSessions(
+    responded
+      .filter((student) => !confirmedNames.has(student.name))
+      .map((student) => ({
+        id: student.name,
+        name: student.name,
+        minutes: defaultSessionMinutes(student.isOt),
+        preferredSlotIds: student.picks.flatMap((pick) => {
+          const parsed = parsePick(pick);
+          return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
+        }),
+      })),
+    slots,
+    confirmed,
+  );
+  return {
+    assignments: [
+      ...assignments.map(
+        (a): Assignment => ({
+          name: a.studentName,
+          day: a.day,
+          start: a.start,
+          minutes: a.minutes,
+          method: "auto",
+        }),
+      ),
+      ...confirmed,
+    ].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.start - b.start),
+    assignedResponders: [
+      ...assignments.map((a) => a.studentName),
+      ...responded.filter((student) => confirmedNames.has(student.name)).map((x) => x.name),
+    ],
+    unassigned: unassigned.map((student) => ({
+      name: student.studentName,
+      reason: student.reason,
+    })),
+  };
+}
 
 function Schedule() {
   const { week: initialWeek = 1 } = Route.useSearch();
@@ -450,9 +522,7 @@ function Schedule() {
   const [dbStudents, setDbStudents] = useState<Student[]>([]);
   const [sentRosterIds, setSentRosterIds] = useState<Set<string>>(new Set());
   const [dbPicks, setDbPicks] = useState<Record<string, string[]>>({});
-  const [dbAiResult, setDbAiResult] = useState<Array<{ day: string; hour: string; name: string }>>(
-    [],
-  );
+  const [dbAiResult, setDbAiResult] = useState<string[]>([]);
   const [dbUnassigned, setDbUnassigned] = useState<Array<{ name: string; reason: string }>>([]);
   const [dbActivity, setDbActivity] = useState<ActivityItem[]>([]);
   const [slotIds, setSlotIds] = useState<Record<string, string>>({});
@@ -495,7 +565,7 @@ function Schedule() {
   const [activeName, setActiveName] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [assignmentsExpanded, setAssignmentsExpanded] = useState(false);
-  const [pendingMove, setPendingMove] = useState<{ day: string; hour: number } | null>(null);
+  const [pendingMove, setPendingMove] = useState<TimedSession | null>(null);
   const [pendingCancel, setPendingCancel] = useState<string | null>(null);
   const [sendToast, setSendToast] = useState<string | null>(null);
   const [notifyConfirm, setNotifyConfirm] = useState<{
@@ -601,16 +671,22 @@ function Schedule() {
       const [{ data: rosters }, { data: sessions }] = await Promise.all([
         supabase
           .from("student_rosters")
-          .select("id,student_name,status,remaining_sessions,total_sessions,created_at,student_user_id")
+          .select(
+            "id,student_name,status,remaining_sessions,total_sessions,memo,created_at,student_user_id",
+          )
           .eq("trainer_id", trainer.id)
           .order("created_at"),
         supabase
           .from("pt_sessions")
-          .select("id,roster_id,scheduled_at,status,note,updated_at")
+          .select("id,roster_id,scheduled_at,duration_minutes,status,note,updated_at")
           .eq("trainer_id", trainer.id)
           .order("scheduled_at", { ascending: false }),
       ]);
-      const activeRosters = (rosters ?? []).filter((roster) => roster.remaining_sessions > 0);
+      const activeRosters = (rosters ?? []).filter(
+        (roster) =>
+          roster.remaining_sessions > 0 ||
+          isOtMember(roster.remaining_sessions, roster.total_sessions, roster.memo),
+      );
       const studentUserIds = activeRosters.flatMap((roster) =>
         roster.student_user_id ? [roster.student_user_id] : [],
       );
@@ -775,6 +851,7 @@ function Schedule() {
             remaining: roster.remaining_sessions,
             total: roster.total_sessions,
             joinedAt: new Date(roster.created_at).toLocaleDateString("ko-KR"),
+            isOt: isOtMember(roster.remaining_sessions, roster.total_sessions, roster.memo),
             studentUserId: roster.student_user_id,
             rosterId: roster.id,
           })),
@@ -840,7 +917,7 @@ function Schedule() {
             .order("created_at", { ascending: false }),
           supabase
             .from("schedule_activity_log")
-            .select("id,kind,who,day,hour,from_day,from_hour,count,created_at")
+            .select("id,kind,who,day,hour,minute,from_day,from_hour,from_minute,count,created_at")
             .eq("schedule_id", schedule.id)
             .order("created_at", { ascending: false })
             .limit(200),
@@ -907,6 +984,7 @@ function Schedule() {
           remaining: roster.remaining_sessions,
           total: roster.total_sessions,
           joinedAt: new Date(roster.created_at).toLocaleDateString("ko-KR"),
+          isOt: isOtMember(roster.remaining_sessions, roster.total_sessions, roster.memo),
           studentUserId: roster.student_user_id,
           rosterId: roster.id,
         };
@@ -919,41 +997,35 @@ function Schedule() {
         capacity: slot.capacity,
         isClosed: slot.is_closed,
       }));
-      const matching = maximizeScheduleAssignments(
-        students
-          .filter((student) => student.status === "응답완료")
-          .map((student) => ({
-            id: student.name,
-            name: student.name,
-            preferredSlotIds: student.picks.flatMap((pick) => {
-              const parsed = parsePick(pick);
-              return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
-            }),
-          })),
-        matchingSlots,
-      );
-      const result: typeof AI_RESULT_INIT = matching.assignments.map((assignment) => ({
-        day: assignment.day,
-        hour: `${String(assignment.hour).padStart(2, "0")}:00`,
-        name: assignment.studentName,
-      }));
-
       setSlotIds(ids);
       setSlotCapacityByKey(capacities);
       setClosed(closedKeys);
       setSentRosterIds(sentRosterIds);
       setDbStudents(students);
       setDbPicks(pickMap);
-      setDbAiResult(result);
-      setDbUnassigned(
-        matching.unassigned.map((student) => ({
-          name: student.studentName,
-          reason: student.reason,
-        })),
-      );
       // Persisted confirmations (auto or manual) win over a freshly-recomputed AI
       // guess for that student — otherwise a manual move (or an earlier bulk
       // confirm) would silently revert on the next reload/week-tick.
+      // 실제 시작 분과 수업 길이는 pt_sessions에만 있다. 확정된 슬롯의 한 시간 안에서
+      // 시작하는 그 학생의 수업을 찾는다.
+      const confirmedTimeOf = (studentUserId: string | null, dayOfWeek: number, hour: number) => {
+        const slotStart = new Date(targetMonday);
+        slotStart.setDate(slotStart.getDate() + dayOfWeek);
+        slotStart.setHours(hour, 0, 0, 0);
+        const session = (sessions ?? []).find((row) => {
+          const offset = new Date(row.scheduled_at).getTime() - slotStart.getTime();
+          return (
+            row.status !== "cancelled" &&
+            rosterById.get(row.roster_id)?.student_user_id === studentUserId &&
+            offset >= 0 &&
+            offset < 3_600_000
+          );
+        });
+        return {
+          start: hour * 60 + (session ? new Date(session.scheduled_at).getMinutes() : 0),
+          minutes: session?.duration_minutes ?? 50,
+        };
+      };
       const confirmedByName = new Map<string, Assignment>();
       for (const selection of selections ?? []) {
         if (selection.status !== "confirmed" || !selection.slot_id) continue;
@@ -962,7 +1034,7 @@ function Schedule() {
         confirmedByName.set(selection.student_name, {
           name: selection.student_name,
           day: DAYS[slot.day_of_week],
-          hour: slot.hour,
+          ...confirmedTimeOf(selection.student_user_id, slot.day_of_week, slot.hour),
           method: selection.assigned_method === "manual" ? "manual" : "auto",
         });
       }
@@ -984,7 +1056,8 @@ function Schedule() {
         confirmedByName.set(roster.student_name, {
           name: roster.student_name,
           day: DAYS[(scheduledAt.getDay() + 6) % 7],
-          hour: scheduledAt.getHours(),
+          start: scheduledAt.getHours() * 60 + scheduledAt.getMinutes(),
+          minutes: session.duration_minutes,
           method: "manual",
         });
       }
@@ -1000,18 +1073,12 @@ function Schedule() {
         }
       }
       setConfirmedMessageAtByName(messageTimes);
-      const mergedAssignments: Assignment[] = [
-        ...result
-          .filter((item) => !confirmedByName.has(item.name))
-          .map((item) => ({
-            name: item.name,
-            day: item.day,
-            hour: parseInt(item.hour, 10),
-            method: "auto" as const,
-          })),
+      const recommendation = recommendAssignments(students, matchingSlots, [
         ...confirmedByName.values(),
-      ];
-      setAssignments(mergedAssignments);
+      ]);
+      setDbAiResult(recommendation.assignedResponders);
+      setDbUnassigned(recommendation.unassigned);
+      setAssignments(recommendation.assignments);
       setPanelSelected(new Set(students.map((student) => student.name)));
 
       // A single "제출" can insert several student_selections rows (one per
@@ -1046,17 +1113,18 @@ function Schedule() {
         .filter((row) => row.kind !== "confirm" || !row.who)
         .map((row) => {
           const when = new Date(row.created_at).toLocaleString("ko-KR");
+          const start = (row.hour ?? 0) * 60 + (row.minute ?? 0);
           let item: ActivityItem;
           if (row.kind === "manual") {
-            item = { kind: "manual", who: row.who ?? "", day: row.day ?? "", hour: row.hour ?? 0, when };
+            item = { kind: "manual", who: row.who ?? "", day: row.day ?? "", start, when };
           } else if (row.kind === "reschedule") {
             item = {
               kind: "reschedule",
               who: row.who ?? "",
               fromDay: row.from_day ?? "",
-              fromHour: row.from_hour ?? 0,
+              fromStart: (row.from_hour ?? 0) * 60 + (row.from_minute ?? 0),
               toDay: row.day ?? "",
-              toHour: row.hour ?? 0,
+              toStart: start,
               when,
             };
           } else if (row.kind === "request") {
@@ -1066,7 +1134,7 @@ function Schedule() {
               kind: "cancel_confirmed",
               who: row.who ?? "",
               day: row.day ?? "",
-              hour: row.hour ?? 0,
+              start,
               when,
             };
           } else {
@@ -1175,17 +1243,9 @@ function Schedule() {
     setActiveName(s.name);
   };
 
-  const recomputeAssignmentsForClosed = (nextClosed: Set<string>) => {
-    const respondedStudents = STUDENTS.filter((student) => student.status === "응답완료");
-    const matching = maximizeScheduleAssignments(
-      respondedStudents.map((student) => ({
-        id: student.name,
-        name: student.name,
-        preferredSlotIds: student.picks.flatMap((pick) => {
-          const parsed = parsePick(pick);
-          return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
-        }),
-      })),
+  const applyRecommendation = (nextClosed: Set<string>, confirmed: Assignment[]) => {
+    const recommendation = recommendAssignments(
+      STUDENTS,
       Object.keys(slotIds).map((key) => {
         const parsed = parseSlotKey(key);
         return {
@@ -1196,31 +1256,58 @@ function Schedule() {
           isClosed: nextClosed.has(key),
         };
       }),
+      confirmed,
     );
-    const nextResult = matching.assignments.map((assignment) => ({
-      day: assignment.day,
-      hour: `${String(assignment.hour).padStart(2, "0")}:00`,
-      name: assignment.studentName,
-    }));
-    const confirmedByName = new Map(assignments.filter((a) => confirmedStudentNames.has(a.name)).map((a) => [a.name, a]));
-    setDbAiResult(nextResult);
-    setDbUnassigned(
-      matching.unassigned.map((student) => ({
-        name: student.studentName,
-        reason: student.reason,
-      })),
+    setDbAiResult(recommendation.assignedResponders);
+    setDbUnassigned(recommendation.unassigned);
+    setAssignments(recommendation.assignments);
+  };
+
+  // 칸을 누르면 그 시간 안에서 겹치지 않는 가장 이른 시작 시각을 먼저 제안한다.
+  const openMove = (name: string, day: string, hour: number) => {
+    const current = assignments.find((a) => a.name === name);
+    if (current && slotKeyOf(current) === `${day}-${hour}`) {
+      setPendingMove({ day, start: current.start, minutes: current.minutes });
+      return;
+    }
+    const minutes =
+      current?.minutes ??
+      defaultSessionMinutes(STUDENTS.find((s) => s.name === name)?.isOt ?? false);
+    const others = assignments.filter((a) => a.name !== name);
+    let start = hour * 60;
+    for (let minute = 0; minute < 60; minute += START_STEP_MINUTES) {
+      const candidate = { day, start: hour * 60 + minute, minutes };
+      if (candidate.start + minutes > 24 * 60) break;
+      if (!others.some((a) => sessionsOverlap(a, candidate))) {
+        start = candidate.start;
+        break;
+      }
+    }
+    setPendingMove({ day, start, minutes });
+  };
+
+  const canStartAt = (move: TimedSession, start: number) =>
+    start >= 0 &&
+    start + move.minutes <= 24 * 60 &&
+    !closed.has(`${move.day}-${Math.floor(start / 60)}`);
+
+  const otherAssignments = assignments.filter((a) => a.name !== activeName);
+  const moveConflicts = pendingMove
+    ? otherAssignments.filter((a) => sessionsOverlap(a, pendingMove))
+    : [];
+  // 지금 시작 시각보다 먼저 시작한 같은 날 수업 중 가장 늦게 끝나는 시각.
+  const previousEnd = pendingMove
+    ? otherAssignments
+        .filter((a) => a.day === pendingMove.day && a.start < pendingMove.start)
+        .reduce<number | null>((latest, a) => Math.max(latest ?? 0, a.start + a.minutes), null)
+    : null;
+
+  const recomputeAssignmentsForClosed = (nextClosed: Set<string>) => {
+    const respondedStudents = STUDENTS.filter((student) => student.status === "응답완료");
+    applyRecommendation(
+      nextClosed,
+      assignments.filter((a) => confirmedStudentNames.has(a.name)),
     );
-    setAssignments([
-      ...nextResult
-        .filter((item) => !confirmedByName.has(item.name))
-        .map((item) => ({
-          name: item.name,
-          day: item.day,
-          hour: parseInt(item.hour, 10),
-          method: "auto" as const,
-        })),
-      ...confirmedByName.values(),
-    ]);
 
     return respondedStudents.filter((student) => {
       const pickedKeys = student.picks.flatMap((pick) => {
@@ -1401,7 +1488,7 @@ function Schedule() {
     const payload = assignments
       .filter((a) => a.method === "auto" && panelSelected.has(a.name))
       .map((a) => {
-        const slotId = slotIds[`${a.day}-${a.hour}`];
+        const slotId = slotIds[slotKeyOf(a)];
         const studentUserId = studentByName.get(a.name)?.studentUserId;
         if (!slotId || !studentUserId) return null;
         return {
@@ -1409,6 +1496,8 @@ function Schedule() {
           student_user_id: studentUserId,
           student_name: a.name,
           method: a.method,
+          start_minute: a.start % 60,
+          duration_minutes: a.minutes,
         };
       })
       .filter(
@@ -1419,6 +1508,8 @@ function Schedule() {
           student_user_id: string;
           student_name: string;
           method: "auto" | "manual";
+          start_minute: number;
+          duration_minutes: number;
         } => !!row,
       );
 
@@ -1433,7 +1524,11 @@ function Schedule() {
     });
     if (error) {
       console.error("confirm_weekly_schedule failed", error);
-      fireToast("확정에 실패했어요. 다시 시도해주세요.");
+      fireToast(
+        error.code === "23P01"
+          ? "이미 진행됐거나 겹치는 수업이 있어 확정하지 못했어요."
+          : "확정에 실패했어요. 다시 시도해주세요.",
+      );
       return;
     }
     const { data: confirmedSchedule } = await supabase
@@ -1722,7 +1817,7 @@ function Schedule() {
                         <p className="text-[13px] font-bold text-ink">{s.name}</p>
                         <p className="text-[11px] text-ink-soft">
                           최근 PT {s.lastPT} · 잔여{" "}
-                          <span className={s.remaining <= 5 ? "text-destructive font-bold" : ""}>
+                          <span className={!s.isOt && s.remaining <= 5 ? "text-destructive font-bold" : ""}>
                             {s.remaining}회
                           </span>
                         </p>
@@ -1874,7 +1969,7 @@ function Schedule() {
                       <b className="text-orange-600 font-extrabold">수동 조정 및 확정</b>
                       <span className="text-ink-soft">
                         {" "}
-                        ({a.day} {String(a.hour).padStart(2, "0")}:00)
+                        ({a.day} {formatClock(a.start)})
                       </span>
                     </p>
                   )}
@@ -1884,8 +1979,7 @@ function Schedule() {
                       <b className="text-orange-600 font-extrabold">확정된 일정을 변경</b>
                       <span className="text-ink-soft">
                         {" "}
-                        ({a.fromDay} {String(a.fromHour).padStart(2, "0")}:00 → {a.toDay}{" "}
-                        {String(a.toHour).padStart(2, "0")}:00)
+                        ({a.fromDay} {formatClock(a.fromStart)} → {a.toDay} {formatClock(a.toStart)})
                       </span>
                     </p>
                   )}
@@ -1895,7 +1989,7 @@ function Schedule() {
                       <b className="text-destructive">확정된 일정을 취소</b>했습니다
                       <span className="text-ink-soft">
                         {" "}
-                        ({a.day} {String(a.hour).padStart(2, "0")}:00)
+                        ({a.day} {formatClock(a.start)})
                       </span>
                     </p>
                   )}
@@ -2010,7 +2104,7 @@ function Schedule() {
                   )}
                 </p>
                 <p className="text-[15px] font-black tabular-nums whitespace-nowrap">
-                  {String(a.hour).padStart(2, "0")}:00
+                  {formatClockRange(a.start, a.minutes)}
                 </p>
               </div>
               <StudentNameBadge
@@ -2052,7 +2146,7 @@ function Schedule() {
           </div>
           <div className="relative z-20 grid grid-cols-[30px_repeat(7,minmax(0,1fr))] sm:grid-cols-[36px_repeat(7,minmax(0,1fr))]">
             {HOURS.map((h) => {
-              const hasAny = DAYS.some((d) => assignments.some((a) => a.day === d && a.hour === h));
+              const hasAny = DAYS.some((d) => assignments.some((a) => slotKeyOf(a) === `${d}-${h}`));
               if (!hasAny) return null;
               return (
                 <React.Fragment key={h}>
@@ -2060,19 +2154,26 @@ function Schedule() {
                     {String(h).padStart(2, "0")}
                   </div>
                   {DAYS.map((d) => {
-                    const a = assignments.find((x) => x.day === d && x.hour === h);
+                    const cell = assignments.filter((x) => slotKeyOf(x) === `${d}-${h}`);
                     return (
                       <div
                         key={`${d}-${h}`}
-                        className="grid min-h-9 min-w-0 place-items-center border-b border-l border-white/10 px-0.5 py-1 text-[10px] font-extrabold"
+                        className="flex min-h-9 min-w-0 flex-col items-center justify-center gap-0.5 border-b border-l border-white/10 px-0.5 py-1 text-[10px] font-extrabold"
                       >
-                        {a ? (
-                          <StudentNameBadge
-                            name={a.name}
-                            avatarUrl={studentByName.get(a.name)?.avatarUrl}
-                            compact
-                          />
-                        ) : null}
+                        {cell.map((a) => (
+                          <React.Fragment key={a.name}>
+                            {a.start % 60 !== 0 && (
+                              <span className="text-[8px] leading-none text-white/60 tabular-nums sm:text-[9px]">
+                                {formatClock(a.start)}
+                              </span>
+                            )}
+                            <StudentNameBadge
+                              name={a.name}
+                              avatarUrl={studentByName.get(a.name)?.avatarUrl}
+                              compact
+                            />
+                          </React.Fragment>
+                        ))}
                       </div>
                     );
                   })}
@@ -2291,7 +2392,10 @@ function Schedule() {
                         {s.name[0]}
                       </div>
                       <div className="min-w-0 leading-tight">
-                        <p className="font-bold text-ink text-[13px]">{s.name}</p>
+                        <p className="font-bold text-ink text-[13px]">
+                          {s.name}
+                          {s.isOt && <OtChip />}
+                        </p>
                         <p className="text-[10.5px] text-muted-foreground/70 font-bold mt-0.5 tabular-nums">
                           {s.joinedAt}
                         </p>
@@ -2303,7 +2407,7 @@ function Schedule() {
                   </td>
                   <td className="px-2 py-3 text-center tabular-nums whitespace-nowrap">
                     <span
-                      className={`font-extrabold ${s.remaining <= 5 ? "text-destructive" : "text-ink"}`}
+                      className={`font-extrabold ${!s.isOt && s.remaining <= 5 ? "text-destructive" : "text-ink"}`}
                     >
                       {s.remaining}
                     </span>
@@ -2343,7 +2447,7 @@ function Schedule() {
                             style={{ color: "#111827" }}
                             className="font-extrabold text-[12px] tabular-nums"
                           >
-                            {a.day} {String(a.hour).padStart(2, "0")}:00
+                            {a.day} {formatClockRange(a.start, a.minutes)}
                           </span>
                           <span
                             style={{ backgroundColor: method.bg, color: method.fg }}
@@ -2402,7 +2506,10 @@ function Schedule() {
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-bold text-ink text-[13.5px] truncate">{s.name}</p>
+                    <p className="font-bold text-ink text-[13.5px] truncate">
+                      {s.name}
+                      {s.isOt && <OtChip />}
+                    </p>
                     <StatusBadge s={s.status} />
                   </div>
                   <p className="text-[10.5px] text-muted-foreground/80 tabular-nums mt-0.5">
@@ -2410,7 +2517,7 @@ function Schedule() {
                   </p>
                   <p className="text-[12px] tabular-nums mt-1">
                     <span
-                      className={`font-extrabold ${s.remaining <= 5 ? "text-destructive" : "text-ink"}`}
+                      className={`font-extrabold ${!s.isOt && s.remaining <= 5 ? "text-destructive" : "text-ink"}`}
                     >
                       {s.remaining}
                     </span>
@@ -2438,7 +2545,7 @@ function Schedule() {
                         : { bg: "#EEF2FF", fg: "#4F46E5", label: "자동" };
                     return (
                       <p className="mt-1.5 text-[11px] font-bold" style={{ color: "#111827" }}>
-                        최종 확정 {a.day} {String(a.hour).padStart(2, "0")}:00{" "}
+                        최종 확정 {a.day} {formatClockRange(a.start, a.minutes)}{" "}
                         <span
                           style={{ backgroundColor: method.bg, color: method.fg }}
                           className="chip text-[10px] ml-1 font-extrabold"
@@ -2509,7 +2616,10 @@ function Schedule() {
                   .filter(Boolean)
                   .map((p) => `${p!.day}-${p!.hour}`),
               );
-              const cellByKey = new Map(assignments.map((a) => [`${a.day}-${a.hour}`, a]));
+              const cellsByKey = new Map<string, Assignment[]>();
+              for (const a of assignments) {
+                cellsByKey.set(slotKeyOf(a), [...(cellsByKey.get(slotKeyOf(a)) ?? []), a]);
+              }
               return (
                 <>
                   <div className="rounded-xl border border-border overflow-hidden">
@@ -2532,19 +2642,18 @@ function Schedule() {
                           {DAYS.map((d) => {
                             const key = `${d}-${h}`;
                             const isClosed = closed.has(key);
-                            const cell = cellByKey.get(key);
+                            const cell = cellsByKey.get(key) ?? [];
                             const isWish = wishSet.has(key);
-                            const isMine = cell?.name === activeName;
+                            const isMine = cell.some((a) => a.name === activeName);
                             return (
                               <button
                                 key={key}
                                 disabled={isClosed}
                                 onClick={() => {
                                   if (!activeName) return;
-                                  if (cell && cell.name === activeName) return;
-                                  setPendingMove({ day: d, hour: h });
+                                  openMove(activeName, d, h);
                                 }}
-                                className={`relative h-10 border-b border-l border-border text-[10px] font-bold transition
+                                className={`relative flex min-h-10 min-w-0 flex-col items-center justify-start gap-0.5 pb-2.5 border-b border-l border-border text-[10px] font-bold transition
                                   ${isClosed ? "bg-muted text-muted-foreground/50 cursor-not-allowed" : ""}
                                   ${!isClosed && isWish ? "bg-[oklch(0.93_0.08_240)] text-[oklch(0.30_0.16_245)]" : ""}
                                   ${!isClosed && isMine ? "bg-primary text-white" : ""}
@@ -2553,19 +2662,30 @@ function Schedule() {
                               >
                                 {isClosed ? (
                                   <Lock className="absolute inset-0 m-auto h-3 w-3" />
-                                ) : cell ? (
-                                  <span
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setActiveName(cell.name);
-                                    }}
-                                    className="absolute inset-0 grid place-items-center px-1 truncate cursor-pointer"
-                                  >
-                                    {cell.name}
-                                  </span>
-                                ) : null}
+                                ) : (
+                                  cell.map((a) => (
+                                    <span
+                                      key={a.name}
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={(e) => {
+                                        // 선택된 회원 자신의 이름이면 그 칸에서 분·길이를 조정한다.
+                                        if (a.name === activeName) return;
+                                        e.stopPropagation();
+                                        setActiveName(a.name);
+                                      }}
+                                      className="w-full cursor-pointer truncate px-0.5 py-1 leading-tight"
+                                      title={`${a.name} ${formatClockRange(a.start, a.minutes)}`}
+                                    >
+                                      {a.name}
+                                      {a.start % 60 !== 0 && (
+                                        <span className="block text-[8px] tabular-nums opacity-70">
+                                          {formatClock(a.start)}
+                                        </span>
+                                      )}
+                                    </span>
+                                  ))
+                                )}
                               </button>
                             );
                           })}
@@ -2611,7 +2731,7 @@ function Schedule() {
                       <div className="text-[13px] font-bold">
                         <b className="text-primary">{activeName}</b>님을 어디로 옮길까요?
                       </div>
-                      <span className="text-[11px] text-white/60">옮길 칸을 클릭</span>
+                      <span className="text-[11px] text-white/60">칸을 누르면 분 단위로 조정할 수 있어요</span>
                     </div>
                   )}
                 </>
@@ -2626,14 +2746,83 @@ function Schedule() {
         <DialogContent className="max-w-[520px]">
           <DialogHeader>
             <DialogTitle>
-              {activeName}님을 {pendingMove?.day}요일{" "}
-              {String(pendingMove?.hour ?? 0).padStart(2, "0")}:00로 옮길까요?
+              {activeName}님 {pendingMove?.day}요일{" "}
+              {pendingMove && formatClockRange(pendingMove.start, pendingMove.minutes)}로 확정할까요?
             </DialogTitle>
             <DialogDescription>
-              해당 시간에 다른 회원이 배정되어 있다면 자동으로 비웁니다. 확정하면 즉시 학생에게
-              카카오톡 알림이 발송돼요.
+              시작 시각은 10분 단위로 조정할 수 있어요. 확정하면 즉시 학생에게 카카오톡 알림이
+              발송돼요.
             </DialogDescription>
           </DialogHeader>
+          {pendingMove && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="10분 앞으로"
+                  disabled={!canStartAt(pendingMove, pendingMove.start - START_STEP_MINUTES)}
+                  onClick={() =>
+                    setPendingMove({ ...pendingMove, start: pendingMove.start - START_STEP_MINUTES })
+                  }
+                  className="grid h-10 w-10 place-items-center rounded-full border border-border hover:bg-muted disabled:opacity-30"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="min-w-[112px] text-center text-[16px] font-black text-ink tabular-nums">
+                  {formatClockRange(pendingMove.start, pendingMove.minutes)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="10분 뒤로"
+                  disabled={!canStartAt(pendingMove, pendingMove.start + START_STEP_MINUTES)}
+                  onClick={() =>
+                    setPendingMove({ ...pendingMove, start: pendingMove.start + START_STEP_MINUTES })
+                  }
+                  className="grid h-10 w-10 place-items-center rounded-full border border-border hover:bg-muted disabled:opacity-30"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                {previousEnd != null && previousEnd !== pendingMove.start && (
+                  <button
+                    type="button"
+                    disabled={!canStartAt(pendingMove, previousEnd)}
+                    onClick={() => setPendingMove({ ...pendingMove, start: previousEnd })}
+                    className="h-10 rounded-full border border-border px-3 text-[12px] font-bold text-ink hover:bg-muted disabled:opacity-30"
+                  >
+                    앞 수업에 붙이기 ({formatClock(previousEnd)})
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="수업 길이">
+                {[...new Set([...SESSION_LENGTH_OPTIONS, pendingMove.minutes])]
+                  .sort((a, b) => a - b)
+                  .map((minutes) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      aria-pressed={pendingMove.minutes === minutes}
+                      disabled={pendingMove.start + minutes > 24 * 60}
+                      onClick={() => setPendingMove({ ...pendingMove, minutes })}
+                      className={`h-9 rounded-full px-3.5 text-[12px] font-extrabold transition disabled:opacity-30 ${
+                        pendingMove.minutes === minutes
+                          ? "bg-ink text-white"
+                          : "bg-muted text-ink hover:bg-ink/10"
+                      }`}
+                    >
+                      {minutes}분
+                    </button>
+                  ))}
+              </div>
+              {moveConflicts.length > 0 && (
+                <p className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[12px] font-bold text-destructive">
+                  {moveConflicts
+                    .map((a) => `${a.name}님(${formatClockRange(a.start, a.minutes)})`)
+                    .join(", ")}
+                  과 겹쳐요. 이대로 확정하면 겹치는 배정은 해제됩니다.
+                </p>
+              )}
+            </div>
+          )}
           <DialogFooter>
             <button
               onClick={() => setPendingMove(null)}
@@ -2646,7 +2835,14 @@ function Schedule() {
                 if (!activeName || !pendingMove || !scheduleId) return;
                 const movedName = activeName;
                 const movedDay = pendingMove.day;
-                const movedHour = pendingMove.hour;
+                const movedStart = pendingMove.start;
+                const movedMinutes = pendingMove.minutes;
+                const movedHour = Math.floor(movedStart / 60);
+                const movedMinute = movedStart % 60;
+                const saveFailedMessage = (code?: string) =>
+                  code === "23P01"
+                    ? "이미 진행된 수업과 겹쳐서 저장할 수 없어요."
+                    : "저장에 실패했어요. 다시 시도해주세요.";
                 // A student who already received a confirmation message is being
                 // re-pointed at a new time ("확정된 일정 변경"), not assigned for
                 // the first time ("수동 조정 및 확정") — log these as distinct
@@ -2672,6 +2868,8 @@ function Schedule() {
                         student_user_id: studentUserId,
                         student_name: movedName,
                         method: "manual",
+                        start_minute: movedMinute,
+                        duration_minutes: movedMinutes,
                       },
                     ],
                     p_mark_week_confirmed: false,
@@ -2679,7 +2877,7 @@ function Schedule() {
                   if (error) {
                     console.error("manual move confirm failed", error);
                     setPendingMove(null);
-                    fireToast("저장에 실패했어요. 다시 시도해주세요.");
+                    fireToast(saveFailedMessage(error.code));
                     return;
                   }
                 } else if (rosterId && trainerId) {
@@ -2694,11 +2892,13 @@ function Schedule() {
                     p_schedule_id: scheduleId,
                     p_roster_id: rosterId,
                     p_slot_id: slotId,
+                    p_start_minute: movedMinute,
+                    p_duration_minutes: movedMinutes,
                   });
                   if (error) {
                     console.error("manual move (unregistered student) failed", error);
                     setPendingMove(null);
-                    fireToast("저장에 실패했어요. 다시 시도해주세요.");
+                    fireToast(saveFailedMessage(error.code));
                     return;
                   }
                 } else {
@@ -2707,15 +2907,25 @@ function Schedule() {
                   return;
                 }
 
-                setAssignments((prev) => {
-                  const filtered = prev.filter(
-                    (a) => a.name !== movedName && !(a.day === movedDay && a.hour === movedHour),
-                  );
-                  return [
-                    ...filtered,
-                    { name: movedName, day: movedDay, hour: movedHour, method: "manual" as const },
-                  ];
-                });
+                // 서버가 해제한 겹치는 배정을 화면에서도 빼고, 나머지 추천을 다시 계산한다.
+                const moved: Assignment = {
+                  name: movedName,
+                  day: movedDay,
+                  start: movedStart,
+                  minutes: movedMinutes,
+                  method: "manual",
+                };
+                const nextConfirmed = [
+                  ...assignments.filter(
+                    (a) =>
+                      a.name !== movedName &&
+                      confirmedStudentNames.has(a.name) &&
+                      !sessionsOverlap(a, moved),
+                  ),
+                  moved,
+                ];
+                setConfirmedStudentNames(new Set(nextConfirmed.map((a) => a.name)));
+                applyRecommendation(closed, nextConfirmed);
                 const isReschedule = wasAlreadyConfirmed && !!previousAssignment;
                 if (trainerId) {
                   const { data: manualLog, error: logError } = await supabase
@@ -2729,8 +2939,10 @@ function Schedule() {
                             who: movedName,
                             day: movedDay,
                             hour: movedHour,
+                            minute: movedMinute,
                             from_day: previousAssignment!.day,
-                            from_hour: previousAssignment!.hour,
+                            from_hour: Math.floor(previousAssignment!.start / 60),
+                            from_minute: previousAssignment!.start % 60,
                           }
                         : {
                             schedule_id: scheduleId,
@@ -2739,6 +2951,7 @@ function Schedule() {
                             who: movedName,
                             day: movedDay,
                             hour: movedHour,
+                            minute: movedMinute,
                           },
                     )
                     .select("created_at")
@@ -2748,7 +2961,6 @@ function Schedule() {
                     ...previous,
                     [movedName]: manualLog?.created_at ?? new Date().toISOString(),
                   }));
-                  setConfirmedStudentNames((previous) => new Set(previous).add(movedName));
                 }
                 setDbActivity((prev) => [
                   isReschedule
@@ -2756,19 +2968,19 @@ function Schedule() {
                         kind: "reschedule",
                         who: movedName,
                         fromDay: previousAssignment!.day,
-                        fromHour: previousAssignment!.hour,
+                        fromStart: previousAssignment!.start,
                         toDay: movedDay,
-                        toHour: movedHour,
+                        toStart: movedStart,
                         when: "방금",
                       }
-                    : { kind: "manual", who: movedName, day: movedDay, hour: movedHour, when: "방금" },
+                    : { kind: "manual", who: movedName, day: movedDay, start: movedStart, when: "방금" },
                   ...prev,
                 ]);
                 setPendingMove(null);
                 setEditing(null);
                 setActiveName(null);
                 fireToast(
-                  `${movedName}님께 ${movedDay}요일 ${movedHour}시 PT 확정 알림을 보냈습니다`,
+                  `${movedName}님께 ${movedDay}요일 ${formatClockRange(movedStart, movedMinutes)} PT 확정 알림을 보냈습니다`,
                 );
               }}
               className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-bold inline-flex items-center gap-1.5"
@@ -2851,11 +3063,12 @@ function Schedule() {
                     kind: "cancel_confirmed",
                     who: name,
                     day: cancelled.day,
-                    hour: cancelled.hour,
+                    hour: Math.floor(cancelled.start / 60),
+                    minute: cancelled.start % 60,
                   });
                 }
                 setDbActivity((prev) => [
-                  { kind: "cancel_confirmed", who: name, day: cancelled.day, hour: cancelled.hour, when: "방금" },
+                  { kind: "cancel_confirmed", who: name, day: cancelled.day, start: cancelled.start, when: "방금" },
                   ...prev,
                 ]);
                 if (activeName === name) setActiveName(null);
@@ -3065,7 +3278,7 @@ function Schedule() {
                         <p className="text-[13px] font-bold text-ink">{s.name}</p>
                         <p className="text-[11px] text-ink-soft">
                           최근 PT {s.lastPT} · 잔여{" "}
-                          <span className={s.remaining <= 5 ? "text-destructive font-bold" : ""}>
+                          <span className={!s.isOt && s.remaining <= 5 ? "text-destructive font-bold" : ""}>
                             {s.remaining}회
                           </span>{" "}
                           · 등록 {s.joinedAt}
