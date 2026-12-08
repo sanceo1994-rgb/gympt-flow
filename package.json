@@ -14,6 +14,8 @@
     "db:status": "node scripts/supabase-workflow.mjs status",
     "db:push:dry": "node scripts/supabase-workflow.mjs dry-run",
     "db:push": "node scripts/supabase-workflow.mjs push",
+    "db:push:prod:dry": "node scripts/supabase-workflow.mjs dry-run-prod",
+    "db:push:prod": "node scripts/supabase-workflow.mjs push-prod",
     "format": "prettier --write ."
   },
   "dependencies": {

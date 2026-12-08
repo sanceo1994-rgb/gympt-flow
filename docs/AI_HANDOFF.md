@@ -29,8 +29,8 @@ another agent's changes just because they are uncommitted.
   - Auth URLs, the Kakao provider and the admin account are set on prod (2026-12-09).
     A full Kakao login against prod has not been tried yet.
   - **The live site still uses the dev database.** Remaining: test against prod,
-    switch the Vercel env vars, add a guarded prod target to
-    `scripts/supabase-workflow.mjs` (it only targets dev today).
+    switch the Vercel env vars. Prod migrations go through
+    `npm run db:push:prod:dry` and `npm run db:push:prod -- pickgympt-live`.
   - Owner's decision: email signup stays, but people are verified by phone, not by
     email. "Confirm email" is off on prod.
   - Phone verification gaps, deferred by the owner until SMS is connected, to close
@@ -105,8 +105,7 @@ another agent's changes just because they are uncommitted.
   so email signups after that point could have auth metadata role `trainer`
   without matching `user_roles` or `trainers` rows. The migration backfilled
   affected metadata-driven users, including `trainer.seed2@pickgympt.test`.
-- `20261208170459` is applied to **dev only**; prod still needs it before the new
-  build points there. It adds `trainers.specs`, matches `get_schedule_demand` by
+- `20261208170459` is applied to dev and prod. It adds `trainers.specs`, matches `get_schedule_demand` by
   `student_user_id` as well as email, and moves booking points into
   `claim_booking_points` (one 10P reward per member and week). The tightened
   `points_insert_own` policy only exists for the build deployed before this

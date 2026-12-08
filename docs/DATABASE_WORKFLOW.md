@@ -38,6 +38,19 @@ use the same commands below.
 
 6. Commit the migration together with the application code that depends on it.
 
+## Applying to production
+
+`npm run db:push` only changes dev. Prod (`pickgympt-live`) receives the same
+migrations afterwards, when the owner has approved it:
+
+```bash
+npm run db:push:prod:dry
+npm run db:push:prod -- pickgympt-live
+```
+
+The command stops if dev still has pending migrations. It keeps its own link in
+`tmp/supabase-prod/`; never relink the repository itself to prod.
+
 ## Supabase Studio SQL Editor policy
 
 - Allowed by default: `select`, diagnostics, and read-only inspection.
