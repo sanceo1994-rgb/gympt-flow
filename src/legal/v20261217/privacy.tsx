@@ -31,7 +31,7 @@ export function Privacy20261217() {
       <LegalSection title="3. 처리의 법적 근거">
         <DotList>
           <li>회원가입, 인증, 일정 조율 및 구독 제공: 정보주체와의 계약 체결·이행</li>
-          <li>선택 정보, <LegalLink id="3">마케팅 정보 수신</LegalLink>, 분석 도구 등 별도 동의 대상: 정보주체의 동의</li>
+          <li>선택 정보, <LegalLink doc="marketing">마케팅 정보 수신</LegalLink>, 분석 도구 등 별도 동의 대상: 정보주체의 동의</li>
           <li>거래기록 보존, 소비자 요청 처리: 전자상거래법 등 법적 의무</li>
           <li>보안 로그, 부정이용 탐지, 서비스 안정화: 회사의 정당한 이익(회원 권리보다 우선하지 않는 합리적 범위)</li>
         </DotList>

@@ -57,7 +57,7 @@ export function MarketingConsent({ userId }: { userId: string }) {
           <h3 className="text-[15px] font-black text-ink">마케팅 정보 수신</h3>
           <p className="mt-1 break-keep text-[12.5px] leading-relaxed text-ink-soft">
             할인, 이벤트, 새 기능 소식을 보내드려요. 일정과 결제 안내는 꺼도 계속 받아요.{" "}
-            <Link to="/terms/$id" params={{ id: "3" }} className="underline underline-offset-2 hover:text-ink">
+            <Link to="/marketing" className="underline underline-offset-2 hover:text-ink">
               내용 보기
             </Link>
           </p>

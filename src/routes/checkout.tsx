@@ -82,8 +82,8 @@ function Checkout() {
                 <span>(필수) 결제 금액과 정기결제, 환불 조건을 확인했고 결제에 동의합니다.</span>
               </label>
               <p className="mt-2 flex gap-3 pl-7">
-                <a href="/terms/1" target="_blank" rel="noreferrer" className="underline underline-offset-2">이용약관</a>
-                <a href="/terms/4" target="_blank" rel="noreferrer" className="underline underline-offset-2">환불정책</a>
+                <a href="/terms" target="_blank" rel="noreferrer" className="underline underline-offset-2">이용약관</a>
+                <a href="/refund" target="_blank" rel="noreferrer" className="underline underline-offset-2">환불정책</a>
               </p>
             </div>
           )}

@@ -94,10 +94,16 @@ export function DotList({ children }: { children: ReactNode }) {
   return <ul className="list-disc space-y-1 pl-5">{children}</ul>;
 }
 
-/** Links to a document under /terms by its number (see src/legal/documents.ts). */
-export function LegalLink({ id, children }: { id: "1" | "2" | "3" | "4"; children: ReactNode }) {
+/** Links to the current version of a document (see src/legal/documents.ts). */
+export function LegalLink({
+  doc,
+  children,
+}: {
+  doc: "terms" | "privacy" | "refund" | "marketing";
+  children: ReactNode;
+}) {
   return (
-    <Link to="/terms/$id" params={{ id }} className="font-bold text-primary underline">
+    <Link to={`/${doc}`} className="font-bold text-primary underline">
       {children}
     </Link>
   );

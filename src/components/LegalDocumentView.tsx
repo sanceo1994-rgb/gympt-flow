@@ -1,19 +1,7 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
 import { LegalPage } from "@/components/LegalPage";
-import { findLegalDocument } from "@/legal/documents";
-
-export const Route = createFileRoute("/terms/$id")({
-  validateSearch: (search: Record<string, unknown>): { v?: string } =>
-    typeof search.v === "string" ? { v: search.v } : {},
-  beforeLoad: ({ params }) => {
-    if (!findLegalDocument(params.id)) throw notFound();
-  },
-  head: ({ params }) => ({
-    meta: [{ title: `${findLegalDocument(params.id)?.title ?? "약관"} — 픽짐피티 PickGymPT` }],
-  }),
-  component: LegalDocumentPage,
-});
+import { LEGAL_DOCUMENTS, type LegalDocKey } from "@/legal/documents";
 
 function koreanDate(date: string) {
   const [year, month, day] = date.split("-").map(Number);
@@ -23,14 +11,14 @@ function koreanDate(date: string) {
 const todayInKorea = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
 
-function LegalDocumentPage() {
-  const { id } = Route.useParams();
-  const { v } = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const doc = findLegalDocument(id)!;
+/** One legal document; `/terms` shows the newest version, `/terms/1` the first. */
+export function LegalDocumentView({ docKey, versionNo }: { docKey: LegalDocKey; versionNo?: number }) {
+  const navigate = useNavigate();
+  const doc = LEGAL_DOCUMENTS[docKey];
   const latest = doc.versions[0];
-  const version = doc.versions.find((item) => item.date === v) ?? latest;
+  const version = doc.versions.find((item) => item.no === versionNo) ?? latest;
   const isUpcoming = version.date > todayInKorea();
+  const base = `/${doc.key}`;
 
   return (
     <LegalPage
@@ -40,16 +28,16 @@ function LegalDocumentPage() {
       headerAction={
         <span className="relative inline-flex">
           <select
-            aria-label="시행일별 버전 선택"
-            value={version.date}
+            aria-label="지난 버전 보기"
+            value={version.no}
             onChange={(event) => {
-              const date = event.target.value;
-              void navigate({ search: date === latest.date ? {} : { v: date } });
+              const no = Number(event.target.value);
+              void navigate({ to: no === latest.no ? base : `${base}/${no}` });
             }}
             className="h-10 cursor-pointer appearance-none rounded-lg border border-border-strong bg-white pl-3.5 pr-9 text-[13px] font-bold tabular-nums text-ink outline-none hover:border-ink focus:border-ink"
           >
             {doc.versions.map((item) => (
-              <option key={item.date} value={item.date}>
+              <option key={item.no} value={item.no}>
                 {item.date}
                 {item === latest ? " (최신)" : ""}
               </option>
@@ -61,22 +49,17 @@ function LegalDocumentPage() {
       notice={
         version !== latest ? (
           <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-900">
-            이전 버전을 보고 있어요.{" "}
-            <Link to="/terms/$id" params={{ id }} search={{}} className="underline underline-offset-2">
+            지난 버전을 보고 있어요.{" "}
+            <Link to={base} className="underline underline-offset-2">
               최신 버전 보기
             </Link>
           </p>
         ) : isUpcoming ? (
           <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-[12.5px] font-bold text-ink">
             {koreanDate(version.date)}부터 시행돼요.
-            {doc.versions.length > 1 && " 그전까지는 이전 버전이 적용돼요."}
+            {doc.versions.length > 1 && " 그전까지는 지난 버전이 적용돼요."}
           </p>
         ) : null
-      }
-      backLink={
-        <Link to="/terms" className="inline-flex items-center gap-2 text-[14px] font-extrabold text-ink hover:text-primary">
-          <ArrowLeft className="h-4 w-4" /> 목록으로
-        </Link>
       }
     >
       <version.Content />

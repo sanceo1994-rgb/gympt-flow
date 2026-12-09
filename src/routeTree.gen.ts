@@ -16,10 +16,8 @@ import { Route as StudentsRouteImport } from './routes/students'
 import { Route as SignupEmailRouteImport } from './routes/signup-email'
 import { Route as ScheduleRouteImport } from './routes/schedule'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as RefundRouteImport } from './routes/refund'
 import { Route as PtHistoryRouteImport } from './routes/pt-history'
 import { Route as ProfileRouteImport } from './routes/profile'
-import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PartnershipRouteImport } from './routes/partnership'
 import { Route as LoginRouteImport } from './routes/login'
@@ -28,7 +26,13 @@ import { Route as BookingRouteImport } from './routes/booking'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TermsIndexRouteImport } from './routes/terms.index'
-import { Route as TermsIdRouteImport } from './routes/terms.$id'
+import { Route as RefundIndexRouteImport } from './routes/refund.index'
+import { Route as PrivacyIndexRouteImport } from './routes/privacy.index'
+import { Route as MarketingIndexRouteImport } from './routes/marketing.index'
+import { Route as TermsVersionRouteImport } from './routes/terms.$version'
+import { Route as RefundVersionRouteImport } from './routes/refund.$version'
+import { Route as PrivacyVersionRouteImport } from './routes/privacy.$version'
+import { Route as MarketingVersionRouteImport } from './routes/marketing.$version'
 import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
 import { Route as DemoStudentRouteImport } from './routes/demo.student'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -69,11 +73,6 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RefundRoute = RefundRouteImport.update({
-  id: '/refund',
-  path: '/refund',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PtHistoryRoute = PtHistoryRouteImport.update({
   id: '/pt-history',
   path: '/pt-history',
@@ -82,11 +81,6 @@ const PtHistoryRoute = PtHistoryRouteImport.update({
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrivacyRoute = PrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingRoute = PricingRouteImport.update({
@@ -129,9 +123,39 @@ const TermsIndexRoute = TermsIndexRouteImport.update({
   path: '/terms/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TermsIdRoute = TermsIdRouteImport.update({
-  id: '/terms/$id',
-  path: '/terms/$id',
+const RefundIndexRoute = RefundIndexRouteImport.update({
+  id: '/refund/',
+  path: '/refund/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyIndexRoute = PrivacyIndexRouteImport.update({
+  id: '/privacy/',
+  path: '/privacy/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingIndexRoute = MarketingIndexRouteImport.update({
+  id: '/marketing/',
+  path: '/marketing/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsVersionRoute = TermsVersionRouteImport.update({
+  id: '/terms/$version',
+  path: '/terms/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundVersionRoute = RefundVersionRouteImport.update({
+  id: '/refund/$version',
+  path: '/refund/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyVersionRoute = PrivacyVersionRouteImport.update({
+  id: '/privacy/$version',
+  path: '/privacy/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingVersionRoute = MarketingVersionRouteImport.update({
+  id: '/marketing/$version',
+  path: '/marketing/$version',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DemoTrainerRoute = DemoTrainerRouteImport.update({
@@ -163,10 +187,8 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/partnership': typeof PartnershipRoute
   '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/pt-history': typeof PtHistoryRoute
-  '/refund': typeof RefundRoute
   '/reset-password': typeof ResetPasswordRoute
   '/schedule': typeof ScheduleRoute
   '/signup-email': typeof SignupEmailRoute
@@ -178,7 +200,13 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
-  '/terms/$id': typeof TermsIdRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing/': typeof MarketingIndexRoute
+  '/privacy/': typeof PrivacyIndexRoute
+  '/refund/': typeof RefundIndexRoute
   '/terms/': typeof TermsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -189,10 +217,8 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/partnership': typeof PartnershipRoute
   '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/pt-history': typeof PtHistoryRoute
-  '/refund': typeof RefundRoute
   '/reset-password': typeof ResetPasswordRoute
   '/schedule': typeof ScheduleRoute
   '/signup-email': typeof SignupEmailRoute
@@ -204,7 +230,13 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
-  '/terms/$id': typeof TermsIdRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing': typeof MarketingIndexRoute
+  '/privacy': typeof PrivacyIndexRoute
+  '/refund': typeof RefundIndexRoute
   '/terms': typeof TermsIndexRoute
 }
 export interface FileRoutesById {
@@ -216,10 +248,8 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/partnership': typeof PartnershipRoute
   '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/pt-history': typeof PtHistoryRoute
-  '/refund': typeof RefundRoute
   '/reset-password': typeof ResetPasswordRoute
   '/schedule': typeof ScheduleRoute
   '/signup-email': typeof SignupEmailRoute
@@ -231,7 +261,13 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
-  '/terms/$id': typeof TermsIdRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing/': typeof MarketingIndexRoute
+  '/privacy/': typeof PrivacyIndexRoute
+  '/refund/': typeof RefundIndexRoute
   '/terms/': typeof TermsIndexRoute
 }
 export interface FileRouteTypes {
@@ -244,10 +280,8 @@ export interface FileRouteTypes {
     | '/login'
     | '/partnership'
     | '/pricing'
-    | '/privacy'
     | '/profile'
     | '/pt-history'
-    | '/refund'
     | '/reset-password'
     | '/schedule'
     | '/signup-email'
@@ -259,7 +293,13 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
-    | '/terms/$id'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing/'
+    | '/privacy/'
+    | '/refund/'
     | '/terms/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -270,10 +310,8 @@ export interface FileRouteTypes {
     | '/login'
     | '/partnership'
     | '/pricing'
-    | '/privacy'
     | '/profile'
     | '/pt-history'
-    | '/refund'
     | '/reset-password'
     | '/schedule'
     | '/signup-email'
@@ -285,7 +323,13 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
-    | '/terms/$id'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing'
+    | '/privacy'
+    | '/refund'
     | '/terms'
   id:
     | '__root__'
@@ -296,10 +340,8 @@ export interface FileRouteTypes {
     | '/login'
     | '/partnership'
     | '/pricing'
-    | '/privacy'
     | '/profile'
     | '/pt-history'
-    | '/refund'
     | '/reset-password'
     | '/schedule'
     | '/signup-email'
@@ -311,7 +353,13 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
-    | '/terms/$id'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing/'
+    | '/privacy/'
+    | '/refund/'
     | '/terms/'
   fileRoutesById: FileRoutesById
 }
@@ -323,10 +371,8 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   PartnershipRoute: typeof PartnershipRoute
   PricingRoute: typeof PricingRoute
-  PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   PtHistoryRoute: typeof PtHistoryRoute
-  RefundRoute: typeof RefundRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ScheduleRoute: typeof ScheduleRoute
   SignupEmailRoute: typeof SignupEmailRoute
@@ -338,7 +384,13 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   DemoStudentRoute: typeof DemoStudentRoute
   DemoTrainerRoute: typeof DemoTrainerRoute
-  TermsIdRoute: typeof TermsIdRoute
+  MarketingVersionRoute: typeof MarketingVersionRoute
+  PrivacyVersionRoute: typeof PrivacyVersionRoute
+  RefundVersionRoute: typeof RefundVersionRoute
+  TermsVersionRoute: typeof TermsVersionRoute
+  MarketingIndexRoute: typeof MarketingIndexRoute
+  PrivacyIndexRoute: typeof PrivacyIndexRoute
+  RefundIndexRoute: typeof RefundIndexRoute
   TermsIndexRoute: typeof TermsIndexRoute
 }
 
@@ -393,13 +445,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/refund': {
-      id: '/refund'
-      path: '/refund'
-      fullPath: '/refund'
-      preLoaderRoute: typeof RefundRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/pt-history': {
       id: '/pt-history'
       path: '/pt-history'
@@ -412,13 +457,6 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing': {
@@ -477,11 +515,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/terms/$id': {
-      id: '/terms/$id'
-      path: '/terms/$id'
-      fullPath: '/terms/$id'
-      preLoaderRoute: typeof TermsIdRouteImport
+    '/refund/': {
+      id: '/refund/'
+      path: '/refund'
+      fullPath: '/refund/'
+      preLoaderRoute: typeof RefundIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/': {
+      id: '/privacy/'
+      path: '/privacy'
+      fullPath: '/privacy/'
+      preLoaderRoute: typeof PrivacyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing/': {
+      id: '/marketing/'
+      path: '/marketing'
+      fullPath: '/marketing/'
+      preLoaderRoute: typeof MarketingIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/$version': {
+      id: '/terms/$version'
+      path: '/terms/$version'
+      fullPath: '/terms/$version'
+      preLoaderRoute: typeof TermsVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund/$version': {
+      id: '/refund/$version'
+      path: '/refund/$version'
+      fullPath: '/refund/$version'
+      preLoaderRoute: typeof RefundVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/$version': {
+      id: '/privacy/$version'
+      path: '/privacy/$version'
+      fullPath: '/privacy/$version'
+      preLoaderRoute: typeof PrivacyVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing/$version': {
+      id: '/marketing/$version'
+      path: '/marketing/$version'
+      fullPath: '/marketing/$version'
+      preLoaderRoute: typeof MarketingVersionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/demo/trainer': {
@@ -523,10 +603,8 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   PartnershipRoute: PartnershipRoute,
   PricingRoute: PricingRoute,
-  PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   PtHistoryRoute: PtHistoryRoute,
-  RefundRoute: RefundRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ScheduleRoute: ScheduleRoute,
   SignupEmailRoute: SignupEmailRoute,
@@ -538,7 +616,13 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   DemoStudentRoute: DemoStudentRoute,
   DemoTrainerRoute: DemoTrainerRoute,
-  TermsIdRoute: TermsIdRoute,
+  MarketingVersionRoute: MarketingVersionRoute,
+  PrivacyVersionRoute: PrivacyVersionRoute,
+  RefundVersionRoute: RefundVersionRoute,
+  TermsVersionRoute: TermsVersionRoute,
+  MarketingIndexRoute: MarketingIndexRoute,
+  PrivacyIndexRoute: PrivacyIndexRoute,
+  RefundIndexRoute: RefundIndexRoute,
   TermsIndexRoute: TermsIndexRoute,
 }
 export const routeTree = rootRouteImport

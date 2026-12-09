@@ -90,10 +90,10 @@ another agent's changes just because they are uncommitted.
   can pick a listed gym or register a typed name on both desktop and mobile.
 - The Basic-plan limit on `trainer_default_closed_slots` is checked in the UI only;
   its RLS checks ownership, not the plan.
-- **Legal documents** live at `/terms/1` (terms), `/2` (privacy), `/3` (marketing),
-  `/4` (refund); `?v=<date>` shows an older version. Texts are in `src/legal/`.
+- **Legal documents** live at `/terms`, `/privacy`, `/refund`, `/marketing` (newest);
+  `/terms/1` is the first version, `/terms/2` the next. Texts are in `src/legal/`.
   Never edit a version once it is in force: add a new one on top in
-  `src/legal/documents.ts` and bump `CONSENT_VERSIONS` in `src/lib/consents.ts`.
+  `src/legal/documents.ts` (next version number) and bump `CONSENT_VERSIONS` in `src/lib/consents.ts`.
   The new versions are dated 2026-12-17 and promise 7 days' notice, so move the
   date if the deploy comes later than 2026-12-10.
 - **Referral credits**: 10,000 to the inviter on the invited trainer's first payment,

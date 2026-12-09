@@ -154,7 +154,7 @@ export function ReferralPanel({
       <p className="mt-3 break-keep text-[11.5px] leading-relaxed text-ink-soft">
         보상은 동료의 첫 결제 {REFERRAL.holdDays}일 뒤부터 {REFERRAL.expiryMonths}개월 동안 쓸 수 있고, 첫 결제가 환불되면
         취소돼요.{" "}
-        <Link to="/terms/$id" params={{ id: "1" }} className="underline underline-offset-2 hover:text-ink">
+        <Link to="/terms" className="underline underline-offset-2 hover:text-ink">
           자세한 조건
         </Link>
       </p>

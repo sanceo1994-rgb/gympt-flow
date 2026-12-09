@@ -876,9 +876,9 @@ function Login() {
                   <CheckRow bold label="전체 동의 (선택 항목 포함)" checked={allOk && agree.marketing} onChange={() => toggleAll(!(allOk && agree.marketing))} />
                   <div className="mt-3 grid gap-2 pl-1">
                     <CheckRow label="(필수) 만 14세 이상입니다" checked={agree.age} onChange={() => setAgree((a) => ({ ...a, age: !a.age }))} />
-                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="/terms/1" />
-                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="/terms/2" />
-                    <CheckRow label="(선택) 마케팅 정보 수신 동의" checked={agree.marketing} onChange={() => setAgree((a) => ({ ...a, marketing: !a.marketing }))} link="/terms/3" />
+                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="/terms" />
+                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="/privacy" />
+                    <CheckRow label="(선택) 마케팅 정보 수신 동의" checked={agree.marketing} onChange={() => setAgree((a) => ({ ...a, marketing: !a.marketing }))} link="/marketing" />
                   </div>
                 </div>
 

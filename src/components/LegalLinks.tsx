@@ -2,10 +2,10 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
 const LINKS = [
-  { label: "이용약관", href: "/terms/1" },
-  { label: "개인정보처리방침", href: "/terms/2" },
-  { label: "환불정책", href: "/terms/4" },
-  { label: "마케팅 수신동의", href: "/terms/3" },
+  { label: "이용약관", href: "/terms" },
+  { label: "개인정보처리방침", href: "/privacy" },
+  { label: "환불정책", href: "/refund" },
+  { label: "마케팅 수신동의", href: "/marketing" },
   { label: "광고/협업 문의", href: "/partnership" },
 ];
 

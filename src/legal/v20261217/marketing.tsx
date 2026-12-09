@@ -33,7 +33,7 @@ export function Marketing20261217() {
         </DotList>
       </LegalSection>
       <LegalSection title="5. 문의">
-        <p>개인정보 처리에 관한 자세한 내용은 <LegalLink id="2">개인정보처리방침</LegalLink>을 확인하거나 {COMPANY.email}로 문의해 주세요.</p>
+        <p>개인정보 처리에 관한 자세한 내용은 <LegalLink doc="privacy">개인정보처리방침</LegalLink>을 확인하거나 {COMPANY.email}로 문의해 주세요.</p>
       </LegalSection>
     </>
   );

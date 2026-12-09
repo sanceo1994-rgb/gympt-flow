@@ -1319,7 +1319,7 @@ function ProfilePage() {
           </div>
           <p className="text-[12px] text-ink-soft">
             메일 앱이 열리지 않으면 {COMPANY.email}로 보내주세요.{" "}
-            <Link to="/terms/$id" params={{ id: "4" }} className="font-bold underline underline-offset-2">
+            <Link to="/refund" className="font-bold underline underline-offset-2">
               환불정책 보기
             </Link>
           </p>
