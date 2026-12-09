@@ -13,11 +13,19 @@ export function LegalPage({
   title,
   description,
   effectiveDate = "2026년 7월 20일",
+  headerAction,
+  notice,
+  backLink,
   children,
 }: {
   title: string;
   description: string;
   effectiveDate?: string;
+  /** Sits at the top right, next to the title. */
+  headerAction?: ReactNode;
+  notice?: ReactNode;
+  /** Shown under the text. */
+  backLink?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -27,12 +35,17 @@ export function LegalPage({
           <Link to="/" className="text-[12px] font-extrabold text-primary hover:underline">
             ← PickGymPT 홈
           </Link>
-          <h1 className="mt-4 text-[28px] font-black tracking-tight text-ink sm:text-[34px]">{title}</h1>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-[28px] font-black tracking-tight text-ink sm:text-[34px]">{title}</h1>
+            {headerAction}
+          </div>
           <p className="mt-3 text-[13px] leading-6 text-ink-soft">{description}</p>
           <p className="mt-4 text-[11px] font-bold text-ink-soft">시행일: {effectiveDate}</p>
+          {notice}
         </header>
         <div className="legal-content px-5 py-7 text-[13px] leading-7 text-ink sm:px-9 sm:py-10">
           {children}
+          {backLink && <div className="mt-10 border-t border-border pt-6">{backLink}</div>}
         </div>
         <footer className="border-t border-border bg-surface-muted px-5 py-5 text-[11px] leading-5 text-ink-soft sm:px-9">
           <p>{COMPANY.name} · 대표 {COMPANY.representative} · 사업자등록번호 {COMPANY.registrationNumber}</p>
@@ -79,4 +92,13 @@ export function LegalTable({
 
 export function DotList({ children }: { children: ReactNode }) {
   return <ul className="list-disc space-y-1 pl-5">{children}</ul>;
+}
+
+/** Links to a document under /terms by its number (see src/legal/documents.ts). */
+export function LegalLink({ id, children }: { id: "1" | "2" | "3" | "4"; children: ReactNode }) {
+  return (
+    <Link to="/terms/$id" params={{ id }} className="font-bold text-primary underline">
+      {children}
+    </Link>
+  );
 }

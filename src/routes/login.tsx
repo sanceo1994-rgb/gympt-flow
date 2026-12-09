@@ -16,6 +16,8 @@ import { requestPhoneOtp, verifyPhoneOtp, confirmUserPhone } from "@/lib/phone-o
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { matchesKoreanSearch } from "@/lib/koreanSearch";
 import { LegalLinks } from "@/components/LegalLinks";
+import { CONSENT_VERSIONS, recordConsents } from "@/lib/consents";
+import { REFERRAL, won } from "@/lib/referral";
 import { TrainerPageForm } from "@/components/trainer-page/TrainerPageForm";
 import type { TrainerPageValues } from "@/lib/trainer-page";
 
@@ -96,7 +98,7 @@ function Login() {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>("method");
   const [method, setMethod] = useState<"kakao" | "email">("kakao");
-  const [agree, setAgree] = useState({ tos: false, priv: false, age: false });
+  const [agree, setAgree] = useState({ tos: false, priv: false, age: false, marketing: false });
   const [role, setRole] = useState<Role | null>(null);
   const [profile, setProfile] = useState({ name: "", email: "", phone: "", avatar: "" });
   const [emailPw, setEmailPw] = useState({ email: "", password: "", confirm: "" });
@@ -148,7 +150,7 @@ function Login() {
   const phoneVerified =
     verifiedPhone !== null && verifiedPhone.replace(/\D/g, "") === profile.phone.replace(/\D/g, "");
   const desktopPhoneOtp = usePhoneOtp(profile.phone, phoneVerified, () => setVerifiedPhone(profile.phone));
-  const toggleAll = (v: boolean) => setAgree({ tos: v, priv: v, age: v });
+  const toggleAll = (v: boolean) => setAgree({ tos: v, priv: v, age: v, marketing: v });
 
   const updateInviteCode = (value: string) => {
     const normalized = value.toUpperCase().trim();
@@ -497,6 +499,13 @@ function Login() {
             phone: normalizedPhone,
             role,
             invite_code: inviteCode.trim() || null,
+            // Saved by the record_signup_consents() trigger.
+            consents: Object.fromEntries(
+              Object.entries(CONSENT_VERSIONS).map(([kind, version]) => [
+                kind,
+                { version, agreed: kind === "marketing" ? agree.marketing : true },
+              ]),
+            ),
             avatar_url: profile.avatar || null,
             gym: role === "trainer" ? trainerGym : null,
             gym_id: role === "trainer" ? trainerGymId : null,
@@ -604,6 +613,12 @@ function Login() {
         setStep("confirm");
         return;
       }
+      const consentError = await recordConsents(kakaoUser.id, {
+        terms: true,
+        privacy: true,
+        marketing: agree.marketing,
+      });
+      if (consentError) console.error("[consent] save failed:", consentError.message);
       if (inviteCode.trim()) {
         await supabase
           .rpc(
@@ -858,11 +873,12 @@ function Login() {
                 <p className="mt-2 text-[13px] text-ink-soft">가입을 위해 필수 약관에 동의가 필요해요.</p>
 
                 <div className="mt-5 rounded-2xl border border-border bg-surface-muted p-4">
-                  <CheckRow bold label="전체 동의" checked={allOk} onChange={() => toggleAll(!allOk)} />
+                  <CheckRow bold label="전체 동의 (선택 항목 포함)" checked={allOk && agree.marketing} onChange={() => toggleAll(!(allOk && agree.marketing))} />
                   <div className="mt-3 grid gap-2 pl-1">
                     <CheckRow label="(필수) 만 14세 이상입니다" checked={agree.age} onChange={() => setAgree((a) => ({ ...a, age: !a.age }))} />
-                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="/terms" />
-                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="/privacy" />
+                    <CheckRow label="(필수) 이용약관 동의" checked={agree.tos} onChange={() => setAgree((a) => ({ ...a, tos: !a.tos }))} link="/terms/1" />
+                    <CheckRow label="(필수) 개인정보 수집·이용 동의" checked={agree.priv} onChange={() => setAgree((a) => ({ ...a, priv: !a.priv }))} link="/terms/2" />
+                    <CheckRow label="(선택) 마케팅 정보 수신 동의" checked={agree.marketing} onChange={() => setAgree((a) => ({ ...a, marketing: !a.marketing }))} link="/terms/3" />
                   </div>
                 </div>
 
@@ -1015,7 +1031,7 @@ function Login() {
 
                       <div className="rounded-xl bg-primary/[0.04] border border-primary/20 p-3.5">
                         <p className="text-[11px] font-extrabold text-primary uppercase tracking-wider">초대 코드 (선택)</p>
-                        <p className="mt-1 text-[11.5px] text-ink-soft leading-relaxed">동료 트레이너의 초대 코드를 입력하면 <b className="text-ink">두 분 모두 1주일 무료 구독</b>이 적립돼요.</p>
+                        <p className="mt-1 text-[11.5px] text-ink-soft leading-relaxed">동료 트레이너의 초대 코드를 입력하면 <b className="text-ink">{won(REFERRAL.signupGift)} 크레딧</b>을 바로 받아 구독료에 쓸 수 있어요.</p>
                         <div className="mt-2.5 flex gap-2">
                           <input
                             value={inviteCode}
@@ -1452,7 +1468,7 @@ function CheckRow({ label, checked, onChange, link, bold }: { label: string; che
         {checked && <Check className="h-3.5 w-3.5" />}
       </button>
       <span className={`flex-1 text-[13px] ${bold ? "font-extrabold text-ink" : "text-ink-soft"}`}>{label}</span>
-      {link && <a href={link} className="text-[11px] text-ink-soft underline">보기</a>}
+      {link && <a href={link} target="_blank" rel="noreferrer" className="text-[11px] text-ink-soft underline">보기</a>}
     </label>
   );
 }

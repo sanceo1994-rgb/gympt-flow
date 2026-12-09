@@ -79,6 +79,25 @@ another agent's changes just because they are uncommitted.
   can pick a listed gym or register a typed name on both desktop and mobile.
 - The Basic-plan limit on `trainer_default_closed_slots` is checked in the UI only;
   its RLS checks ownership, not the plan.
+- **Legal documents** live at `/terms/1` (terms), `/2` (privacy), `/3` (marketing),
+  `/4` (refund); `?v=<date>` shows an older version. Texts are in `src/legal/`.
+  Never edit a version once it is in force: add a new one on top in
+  `src/legal/documents.ts` and bump `CONSENT_VERSIONS` in `src/lib/consents.ts`.
+  The new versions are dated 2026-12-17 and promise 7 days' notice, so move the
+  date if the deploy comes later than 2026-12-10.
+- **Referral credits**: 10,000 to the inviter on the invited trainer's first payment,
+  5,000 to the invited trainer on signup, 10,000 more per five paid invites, no cap.
+  `src/lib/referral.ts`, `referral_settings()` and the terms must stay in step.
+  `20261209004320` is **written and tested locally, not applied to dev or prod**.
+  Until it is, credits show as 0 and consents are not saved to `user_consents`.
+- The payment server must write `trainer_billing_events` with `metadata.credit_used`,
+  and on refunds set `status = 'refunded'` plus `metadata.refunded_amount`. A trigger
+  does the rest.
+- To fix before real payments: `set_trainer_subscription_plan` lets a trainer switch
+  to any paid plan without paying; deleting an account also deletes its billing
+  events, which must be kept for 5 years; extra Alimtalk prices differ between
+  `/pricing` and `/profile`; plan changes are not prorated yet; cancellation is by email;
+  marketing consent needs a reconfirmation message every 2 years.
 - The build and `npx tsc --noEmit` both pass with no errors (2026-12-08).
 
 ## Current database state

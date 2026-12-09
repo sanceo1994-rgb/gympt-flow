@@ -1,44 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { COMPANY, DotList, LegalPage, LegalSection, LegalTable } from "@/components/LegalPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** Old address, kept because it is linked from outside the site. */
 export const Route = createFileRoute("/refund")({
-  head: () => ({ meta: [{ title: "환불정책 — 픽짐피티 PickGymPT" }] }),
-  component: RefundPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/terms/$id", params: { id: "4" }, statusCode: 301 });
+  },
 });
-
-function RefundPage() {
-  return (
-    <LegalPage title="환불정책" description="픽짐피티가 직접 판매하는 웹 구독 및 부가 디지털 서비스의 해지·청약철회·환불 기준입니다.">
-      <LegalSection title="1. 적용 범위와 현재 결제 상태">
-        <p>본 정책은 회사가 pickgympt.kr에서 직접 판매하는 트레이너 구독 및 알림톡 등 부가 디지털 서비스에 적용됩니다. 트레이너 또는 체육시설이 별도로 판매한 PT 이용권의 취소·환불에는 적용되지 않으며 해당 판매자와의 계약 및 관계 법령을 따릅니다.</p>
-        <p className="rounded-xl bg-primary/5 p-4 font-bold text-ink">현재 서비스의 결제 화면은 실제 PG 연동 전 가상 결제 단계입니다. 회사가 결제수단으로 실제 금액을 승인·청구하지 않았으므로 현재 환불할 유료 결제도 발생하지 않습니다.</p>
-      </LegalSection>
-      <LegalSection title="2. 실제 유료 결제 개시 후 기준">
-        <LegalTable
-          headers={["구분", "신청 시점", "환불 기준"]}
-          rows={[
-            ["결제 후 미사용", "결제일 또는 계약내용을 받은 날 중 늦은 날부터 7일 이내", "전액 환불. 다만 회원 책임으로 가치가 현저히 감소했거나, 즉시 사용되는 디지털콘텐츠에 대해 청약철회 제한을 사전에 고지하고 동의받은 경우 법령상 제한될 수 있습니다."],
-            ["월 구독 사용 개시 후", "7일 경과 또는 유료 기능 사용 후", "신청일까지의 실제 이용분 및 법령상 공제 가능한 비용을 제외한 잔액을 환불합니다. 잔액이 없으면 다음 결제일부터 갱신을 중단합니다."],
-            ["연 구독 사용 개시 후", "7일 경과 또는 유료 기능 사용 후", "할인 전 월 정상가 기준의 이용 개월분과 법령상 공제 가능한 비용을 제외한 잔액을 환불합니다. 공제액은 총 결제액을 넘지 않습니다."],
-            ["중복·오결제", "확인 즉시", "확인된 금액 전액을 환불합니다."],
-            ["회사 귀책 중대한 장애", "유료 기능을 정상 이용할 수 없는 경우", "장애 기간에 상응하는 금액 또는 미이용 잔액을 환불하거나, 회원 동의 시 이용기간을 연장합니다."],
-            ["알림톡 등 충전형 상품", "사용 전/후", "미사용분은 법령과 구매 화면의 조건에 따라 환불하며, 이미 발송·사용된 건과 실제 발생한 수수료는 공제할 수 있습니다."],
-          ]}
-        />
-      </LegalSection>
-      <LegalSection title="3. 정기결제 해지">
-        <DotList>
-          <li>해지는 언제든 신청할 수 있으며 다음 결제일 전 신청하면 이후 자동결제가 중단됩니다.</li>
-          <li>단순 해지는 이미 결제한 이용기간의 만료일까지 서비스를 이용하는 방식이 기본입니다. 즉시 종료와 잔액 환불을 원하는 경우 이메일로 요청해 주세요.</li>
-          <li>무료 체험이 유료로 전환되는 경우 전환 시점과 금액을 결제 화면에 명확히 알립니다.</li>
-        </DotList>
-      </LegalSection>
-      <LegalSection title="4. 환불 신청과 처리">
-        <p>{COMPANY.email}로 계정 이메일, 결제일, 상품명, 결제금액, 환불 사유를 보내 주세요. 회사는 본인 및 결제 내역을 확인한 뒤 접수 결과를 안내합니다. 환불 결정 후 원칙적으로 3영업일 이내 결제 취소 또는 환급 조치를 하며, 카드사·결제수단 사정에 따라 실제 반영 시점은 달라질 수 있습니다.</p>
-      </LegalSection>
-      <LegalSection title="5. 기타">
-        <p>표시·광고 또는 계약 내용과 다르게 이행된 경우 회원은 관계 법령이 정한 기간 내 청약철회 등을 할 수 있습니다. 본 정책과 전자상거래법 등 강행규정이 충돌하면 관계 법령이 우선합니다. 결제대행사 연동 또는 상품 구조 변경 시 실제 결제 화면과 함께 이 정책을 사전에 개정합니다.</p>
-      </LegalSection>
-    </LegalPage>
-  );
-}

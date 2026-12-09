@@ -83,6 +83,7 @@ function DeleteAccountPage() {
               <ul className="mt-3 space-y-2 text-[12.5px] leading-relaxed text-ink">
                 <li>계정과 프로필 정보가 영구 삭제됩니다.</li>
                 <li>연결된 PT 일정과 회원·트레이너 관계가 삭제됩니다.</li>
+                <li>남은 크레딧과 지급 예정인 초대 보상이 사라집니다.</li>
                 <li>현재 구독 중인 상품이 있다면 먼저 해지와 환불 상태를 확인해야 합니다.</li>
               </ul>
             </div>

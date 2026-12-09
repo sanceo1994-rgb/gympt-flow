@@ -6,8 +6,6 @@ import {
   Check,
   Pencil,
   CreditCard,
-  Gift,
-  Copy,
   Sparkles,
   CalendarCheck,
   CalendarClock,
@@ -41,7 +39,11 @@ import { formatPhoneNumber } from "@/lib/phone";
 import { TrainerRankBadge } from "@/components/TrainerRankBadge";
 import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
-import { SUBSCRIPTION_PLANS, planBadgeClasses, planById, type PlanId } from "@/lib/subscription-plans";
+import { annualPrice, SUBSCRIPTION_PLANS, planBadgeClasses, planById, type PlanId } from "@/lib/subscription-plans";
+import { COMPANY } from "@/components/LegalPage";
+import { MarketingConsent } from "@/components/MarketingConsent";
+import { creditSummary, ReferralPanel, type CreditRow } from "@/components/ReferralPanel";
+import { REFERRAL, won } from "@/lib/referral";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({ meta: [{ title: "내 정보 — 픽짐피티" }] }),
@@ -96,18 +98,7 @@ type TrainerReferralCodeRow = {
 type TrainerReferralRow = {
   id: string;
   status: string;
-  reward_weeks_referrer: number;
   created_at: string;
-};
-
-type PriceQuote = {
-  original_amount: number;
-  annual_discount_amount: number;
-  referral_discount_amount: number;
-  discount_amount: number;
-  final_amount: number;
-  active_referral_count: number;
-  referred_signup_discount_amount: number;
 };
 
 type PendingRequest = {
@@ -307,17 +298,26 @@ function ProfilePage() {
   const [billingEvents, setBillingEvents] = useState<TrainerBillingEventRow[]>([]);
   const [referralCode, setReferralCode] = useState<TrainerReferralCodeRow | null>(null);
   const [referrals, setReferrals] = useState<TrainerReferralRow[]>([]);
-  const [priceQuote, setPriceQuote] = useState<PriceQuote | null>(null);
+  const [credits, setCredits] = useState<CreditRow[]>([]);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [alimUsed] = useState(0);
   const [historyToast, setHistoryToast] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const plan = planById(currentPlan);
   const alimTotal = plan.monthlyAlimtalkLimit;
-  const bonusWeeks = referrals.reduce((sum, referral) => sum + (referral.reward_weeks_referrer ?? 0), 0);
+  const waitingInvites = referrals.filter((referral) =>
+    ["signed_up", "first_schedule_created"].includes(referral.status),
+  ).length;
   const totalPaid = billingEvents
     .filter((event) => event.status === "succeeded")
     .reduce((sum, event) => sum + Math.max(0, event.amount ?? 0), 0);
   const billingInterval = subscription?.billing_interval === "annual" ? "annual" : "monthly";
+  // Same rule as calculate_trainer_subscription_price() in the database.
+  const nextPrice = billingInterval === "annual" ? annualPrice(plan.monthlyPrice) : plan.monthlyPrice;
+  const creditToUse = Math.min(
+    creditSummary(credits).balance,
+    Math.max(0, nextPrice - REFERRAL.minimumPayment),
+  );
   const ALIM_PACKS = [
     { qty: 100, price: 5000 },
     { qty: 500, price: 19000, badge: "인기" },
@@ -329,31 +329,6 @@ function ProfilePage() {
     setEmail(user?.email ?? "");
     setPhone(meta.phone ? formatPhoneNumber(meta.phone) : "");
   }, [user]);
-
-  useEffect(() => {
-    if (!trainerId || currentPlan === "free") {
-      setPriceQuote(null);
-      return;
-    }
-    let cancelled = false;
-    supabase
-      .rpc(
-        "calculate_trainer_subscription_price" as never,
-        {
-          p_trainer_id: trainerId,
-          p_plan_id: currentPlan,
-          p_billing_interval: billingInterval,
-        } as never,
-      )
-      .then(({ data }) => {
-        if (cancelled) return;
-        const quote = Array.isArray(data) ? data[0] : data;
-        setPriceQuote((quote as PriceQuote | null) ?? null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [trainerId, currentPlan, billingInterval]);
 
   useEffect(() => {
     if (!user) return;
@@ -433,6 +408,7 @@ function ProfilePage() {
           billingResult,
           referralCodeResult,
           referralsResult,
+          creditsResult,
         ] = await Promise.all([
           supabase
             .from("trainer_subscriptions" as never)
@@ -453,9 +429,13 @@ function ProfilePage() {
             .maybeSingle(),
           supabase
             .from("trainer_referrals" as never)
-            .select("id,status,reward_weeks_referrer,created_at")
+            .select("id,status,created_at")
             .eq("referrer_trainer_id", trainerRow.id)
             .order("created_at", { ascending: false }),
+          supabase
+            .from("trainer_credits" as never)
+            .select("kind,amount,remaining,status,available_at,expires_at")
+            .eq("trainer_id", trainerRow.id),
         ]);
 
         const loadedSubscription = subscriptionResult.data as TrainerSubscriptionRow | null;
@@ -464,6 +444,7 @@ function ProfilePage() {
           setCurrentPlan(planById(loadedSubscription?.plan_id ?? trainerRow.subscription_plan).id);
           setBillingEvents((billingResult.data ?? []) as unknown as TrainerBillingEventRow[]);
           setReferrals((referralsResult.data ?? []) as unknown as TrainerReferralRow[]);
+          setCredits((creditsResult.data ?? []) as unknown as CreditRow[]);
         }
 
         const loadedReferralCode = referralCodeResult.data as TrainerReferralCodeRow | null;
@@ -887,6 +868,27 @@ function ProfilePage() {
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const shareInvite = async () => {
+    const code = referralCode?.code;
+    if (!code) return;
+    const data = {
+      title: "픽짐피티 초대",
+      text: `PT 일정 조율은 픽짐피티로! 이 링크로 가입하면 ${won(REFERRAL.signupGift)} 크레딧을 받아요.`,
+      url: `${window.location.origin}/login?invite=${encodeURIComponent(code)}`,
+    };
+    if (!navigator.share) {
+      copyInvite();
+      return;
+    }
+    try {
+      await navigator.share(data);
+      trackEvent("Referral Link Shared", { source: "profile" });
+    } catch (error) {
+      // Closing the share sheet is not a failure.
+      if ((error as Error).name !== "AbortError") copyInvite();
+    }
+  };
+
   const changePlan = async (nextPlanId: PlanId) => {
     if (!trainerId) return;
     const next = planById(nextPlanId);
@@ -1158,12 +1160,12 @@ function ProfilePage() {
                     value={`${totalPaid.toLocaleString()}원`}
                   />
                   <BillingRow
-                    label="이번 달 할인 예정액"
-                    value={`${(priceQuote?.discount_amount ?? 0).toLocaleString()}원`}
+                    label="다음 결제에 쓸 크레딧"
+                    value={won(creditToUse)}
                   />
                   <BillingRow
                     label="다음 결제 예정금액"
-                    value={`${(priceQuote?.final_amount ?? (currentPlan === "free" ? 0 : plan.monthlyPrice)).toLocaleString()}원`}
+                    value={won(nextPrice - creditToUse)}
                   />
                 </ul>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -1176,8 +1178,11 @@ function ProfilePage() {
                   <button className="h-9 px-3 rounded-full bg-white border border-border-strong text-[11.5px] font-bold text-ink hover:bg-muted">
                     결제 수단
                   </button>
-                  <button className="h-9 px-3 rounded-full bg-white border border-border text-[11.5px] font-bold text-ink-soft hover:text-ink hover:bg-muted">
-                    해지
+                  <button
+                    onClick={() => setCancelOpen(true)}
+                    className="h-9 px-3 rounded-full bg-white border border-border text-[11.5px] font-bold text-ink-soft hover:text-ink hover:bg-muted"
+                  >
+                    해지·환불
                   </button>
                 </div>
               </div>
@@ -1268,56 +1273,19 @@ function ProfilePage() {
             </div>
           </div>
 
-          {/* Invite */}
-          <div className="rounded-2xl border border-primary/30 bg-primary/[0.04] p-5 sm:p-6 lg:col-span-2">
-            <div className="flex items-center gap-2">
-              <span className="h-9 w-9 rounded-xl bg-primary text-white grid place-items-center">
-                <Gift className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                  트레이너 친구 초대
-                </p>
-                <h3 className="text-[16px] font-black text-ink leading-tight">
-                  초대할 때마다 <span className="text-primary">+1주 무료</span>
-                </h3>
-              </div>
-            </div>
-            <p className="mt-3 text-[12.5px] text-ink-soft leading-relaxed">
-              동료 트레이너가 내 코드로 가입하고 첫 일정을 만들면 두 분 모두 1주일 무료가 적립돼요.
-            </p>
-
-            <div className="mt-4 rounded-xl bg-white border border-border p-3 flex items-center gap-2">
-              <span className="text-[11px] font-bold text-ink-soft uppercase tracking-wider">
-                내 초대 코드
-              </span>
-              <code className="flex-1 text-[14px] font-black text-ink tabular-nums truncate">
-                {referralCode?.code ?? "발급 중..."}
-              </code>
-              <button
-                onClick={copyInvite}
-                className="h-9 px-3 rounded-lg bg-ink text-white text-[11px] font-extrabold inline-flex items-center gap-1"
-              >
-                <Copy className="h-3 w-3" /> {copied ? "복사됨" : "복사"}
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <StatBox
-                icon={<Sparkles className="h-3.5 w-3.5" />}
-                label="활성 추천"
-                value={`${priceQuote?.active_referral_count ?? 0}명`}
-              />
-              <StatBox
-                icon={<CalendarClock className="h-3.5 w-3.5" />}
-                label="이번 달 할인"
-                value={`${(priceQuote?.referral_discount_amount ?? bonusWeeks * 1000).toLocaleString()}원`}
-                accent
-              />
-            </div>
-          </div>
+          <ReferralPanel
+            code={referralCode?.code ?? null}
+            credits={credits}
+            waitingInvites={waitingInvites}
+            monthlyPrice={plan.monthlyPrice}
+            copied={copied}
+            onCopy={copyInvite}
+            onShare={() => void shareInvite()}
+          />
         </div>
       )}
+
+      {user && <MarketingConsent userId={user.id} />}
 
       <div className="flex justify-center pb-4 pt-10">
         <Link
@@ -1327,6 +1295,36 @@ function ProfilePage() {
           회원 탈퇴
         </Link>
       </div>
+
+      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>해지·환불 신청</DialogTitle>
+            <DialogDescription>이메일로 신청하면 3영업일 안에 처리해드려요. 위약금은 없어요.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {[
+              ["해지", "다음 결제부터 멈추고, 결제한 기간이 끝날 때까지 계속 써요."],
+              ["즉시 해지와 환불", "바로 끝내고, 이용한 만큼을 뺀 금액을 돌려받아요."],
+            ].map(([kind, text]) => (
+              <a
+                key={kind}
+                href={`mailto:${COMPANY.email}?subject=${encodeURIComponent(`[픽짐피티] ${kind} 신청`)}&body=${encodeURIComponent(`계정 이메일: ${user?.email ?? ""}\n요금제: ${plan.name}\n결제일:\n신청 사유(선택):`)}`}
+                className="rounded-xl border border-border p-4 hover:border-ink"
+              >
+                <span className="block text-[14px] font-black text-ink">{kind} 신청하기</span>
+                <span className="mt-1 block break-keep text-[12.5px] text-ink-soft">{text}</span>
+              </a>
+            ))}
+          </div>
+          <p className="text-[12px] text-ink-soft">
+            메일 앱이 열리지 않으면 {COMPANY.email}로 보내주세요.{" "}
+            <Link to="/terms/$id" params={{ id: "4" }} className="font-bold underline underline-offset-2">
+              환불정책 보기
+            </Link>
+          </p>
+        </DialogContent>
+      </Dialog>
 
       {/* Change plan dialog */}
       <Dialog open={planOpen} onOpenChange={setPlanOpen}>
@@ -2031,32 +2029,3 @@ function BillingRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatBox({
-  icon,
-  label,
-  value,
-  accent,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div
-      className={`rounded-xl p-3 ${accent ? "bg-primary text-white" : "bg-white border border-border"}`}
-    >
-      <div
-        className={`flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider ${accent ? "text-white/80" : "text-ink-soft"}`}
-      >
-        {icon}
-        {label}
-      </div>
-      <p
-        className={`mt-1 text-[20px] font-black tabular-nums ${accent ? "text-white" : "text-ink"}`}
-      >
-        {value}
-      </p>
-    </div>
-  );
-}

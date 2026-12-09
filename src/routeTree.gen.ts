@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as Test1RouteImport } from './routes/test1'
 import { Route as TestRouteImport } from './routes/test'
-import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as StudentsRouteImport } from './routes/students'
 import { Route as SignupEmailRouteImport } from './routes/signup-email'
@@ -28,6 +27,8 @@ import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as BookingRouteImport } from './routes/booking'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as TermsIndexRouteImport } from './routes/terms.index'
+import { Route as TermsIdRouteImport } from './routes/terms.$id'
 import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
 import { Route as DemoStudentRouteImport } from './routes/demo.student'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -41,11 +42,6 @@ const Test1Route = Test1RouteImport.update({
 const TestRoute = TestRouteImport.update({
   id: '/test',
   path: '/test',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamRoute = TeamRouteImport.update({
@@ -128,6 +124,16 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TermsIndexRoute = TermsIndexRouteImport.update({
+  id: '/terms/',
+  path: '/terms/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsIdRoute = TermsIdRouteImport.update({
+  id: '/terms/$id',
+  path: '/terms/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DemoTrainerRoute = DemoTrainerRouteImport.update({
   id: '/demo/trainer',
   path: '/demo/trainer',
@@ -166,13 +172,14 @@ export interface FileRoutesByFullPath {
   '/signup-email': typeof SignupEmailRoute
   '/students': typeof StudentsRoute
   '/team': typeof TeamRoute
-  '/terms': typeof TermsRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/terms/$id': typeof TermsIdRoute
+  '/terms/': typeof TermsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -191,13 +198,14 @@ export interface FileRoutesByTo {
   '/signup-email': typeof SignupEmailRoute
   '/students': typeof StudentsRoute
   '/team': typeof TeamRoute
-  '/terms': typeof TermsRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/terms/$id': typeof TermsIdRoute
+  '/terms': typeof TermsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -217,13 +225,14 @@ export interface FileRoutesById {
   '/signup-email': typeof SignupEmailRoute
   '/students': typeof StudentsRoute
   '/team': typeof TeamRoute
-  '/terms': typeof TermsRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/terms/$id': typeof TermsIdRoute
+  '/terms/': typeof TermsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -244,13 +253,14 @@ export interface FileRouteTypes {
     | '/signup-email'
     | '/students'
     | '/team'
-    | '/terms'
     | '/test'
     | '/test1'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/terms/$id'
+    | '/terms/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -269,13 +279,14 @@ export interface FileRouteTypes {
     | '/signup-email'
     | '/students'
     | '/team'
-    | '/terms'
     | '/test'
     | '/test1'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/terms/$id'
+    | '/terms'
   id:
     | '__root__'
     | '/'
@@ -294,13 +305,14 @@ export interface FileRouteTypes {
     | '/signup-email'
     | '/students'
     | '/team'
-    | '/terms'
     | '/test'
     | '/test1'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/terms/$id'
+    | '/terms/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -320,13 +332,14 @@ export interface RootRouteChildren {
   SignupEmailRoute: typeof SignupEmailRoute
   StudentsRoute: typeof StudentsRoute
   TeamRoute: typeof TeamRoute
-  TermsRoute: typeof TermsRoute
   TestRoute: typeof TestRoute
   Test1Route: typeof Test1Route
   AccountDeleteRoute: typeof AccountDeleteRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   DemoStudentRoute: typeof DemoStudentRoute
   DemoTrainerRoute: typeof DemoTrainerRoute
+  TermsIdRoute: typeof TermsIdRoute
+  TermsIndexRoute: typeof TermsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -343,13 +356,6 @@ declare module '@tanstack/react-router' {
       path: '/test'
       fullPath: '/test'
       preLoaderRoute: typeof TestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -464,6 +470,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/terms/': {
+      id: '/terms/'
+      path: '/terms'
+      fullPath: '/terms/'
+      preLoaderRoute: typeof TermsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/$id': {
+      id: '/terms/$id'
+      path: '/terms/$id'
+      fullPath: '/terms/$id'
+      preLoaderRoute: typeof TermsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/demo/trainer': {
       id: '/demo/trainer'
       path: '/demo/trainer'
@@ -512,13 +532,14 @@ const rootRouteChildren: RootRouteChildren = {
   SignupEmailRoute: SignupEmailRoute,
   StudentsRoute: StudentsRoute,
   TeamRoute: TeamRoute,
-  TermsRoute: TermsRoute,
   TestRoute: TestRoute,
   Test1Route: Test1Route,
   AccountDeleteRoute: AccountDeleteRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   DemoStudentRoute: DemoStudentRoute,
   DemoTrainerRoute: DemoTrainerRoute,
+  TermsIdRoute: TermsIdRoute,
+  TermsIndexRoute: TermsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,14 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { COMPANY, DotList, LegalPage, LegalSection } from "@/components/LegalPage";
+import { COMPANY, DotList, LegalSection } from "@/components/LegalPage";
 
-export const Route = createFileRoute("/terms")({
-  head: () => ({ meta: [{ title: "이용약관 — 픽짐피티 PickGymPT" }] }),
-  component: TermsPage,
-});
-
-function TermsPage() {
+/** Published text of 2026-07-20. Keep as is; changes go into a new version. */
+export function Terms20260720() {
   return (
-    <LegalPage title="이용약관" description="픽짐피티의 회원가입, PT 일정 조율, 회원 관리 및 구독 서비스 이용 조건을 정합니다.">
+    <>
       <LegalSection title="제1조 (목적)">
         <p>이 약관은 {COMPANY.name}(이하 “회사”)이 pickgympt.kr 및 관련 웹 서비스(이하 “서비스”)를 통해 제공하는 PT 일정 조율, 트레이너 회원 관리, 프로필·예약 페이지, 구독 및 부가 기능의 이용에 관한 회사와 회원의 권리·의무 및 책임을 정함을 목적으로 합니다.</p>
       </LegalSection>
@@ -61,6 +56,6 @@ function TermsPage() {
       <LegalSection title="제11조 (통지, 준거법 및 분쟁)">
         <p>회사는 서비스 알림, 이메일 또는 문자 등으로 회원에게 통지할 수 있습니다. 이 약관은 대한민국 법률을 따르며, 분쟁은 당사자 간 성실히 협의하고 해결되지 않으면 민사소송법상 관할법원에서 해결합니다. 문의: {COMPANY.email}</p>
       </LegalSection>
-    </LegalPage>
+    </>
   );
 }

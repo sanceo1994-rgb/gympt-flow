@@ -18,6 +18,7 @@ function Checkout() {
   const { plan: planId, billing } = Route.useSearch();
   const { user } = useAuth();
   const [paid, setPaid] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const plan = planById(planId);
   const isAnnual = billing === "annual";
   const amount = isAnnual ? annualPrice(plan.monthlyPrice) : plan.monthlyPrice;
@@ -59,6 +60,34 @@ function Checkout() {
             <Row label="청구 이메일 주소" value={billingEmail || "로그인 이메일 확인 필요"} />
           </div>
 
+          {amount > 0 && (
+            <div className="mt-5 rounded-2xl border border-border p-4 text-[12.5px] leading-relaxed text-ink-soft">
+              <p className="text-[13.5px] font-black text-ink">정기결제와 환불 안내</p>
+              <ul className="mt-2 list-disc space-y-1 break-keep pl-4">
+                <li>
+                  해지할 때까지 {isAnnual ? "매년" : "매월"} {amount.toLocaleString()}원(부가세 포함)이 자동 결제돼요. 다음
+                  결제일 전까지 해지하면 더 결제되지 않아요.
+                </li>
+                <li>결제하면 바로 쓸 수 있고, 이용기간은 {isAnnual ? "12개월" : "1개월"}이에요.</li>
+                <li>7일 안에 사용하지 않았다면 전액, 사용했다면 이용한 만큼을 빼고 환불해요. 위약금은 없어요.</li>
+                <li>내 정보의 ‘해지·환불’에서 신청할 수 있어요.</li>
+              </ul>
+              <label className="mt-4 flex cursor-pointer items-start gap-2.5 border-t border-border pt-4 font-bold text-ink">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(event) => setAgreed(event.target.checked)}
+                  className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-[#FF008C]"
+                />
+                <span>(필수) 결제 금액과 정기결제, 환불 조건을 확인했고 결제에 동의합니다.</span>
+              </label>
+              <p className="mt-2 flex gap-3 pl-7">
+                <a href="/terms/1" target="_blank" rel="noreferrer" className="underline underline-offset-2">이용약관</a>
+                <a href="/terms/4" target="_blank" rel="noreferrer" className="underline underline-offset-2">환불정책</a>
+              </p>
+            </div>
+          )}
+
           {paid ? (
             <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-[13px] font-bold text-emerald-700">
               <Check className="mr-1 inline h-4 w-4" />
@@ -68,7 +97,8 @@ function Checkout() {
 
           <button
             onClick={() => setPaid(true)}
-            className="mt-6 h-12 w-full rounded-2xl bg-ink text-[14px] font-extrabold text-white shadow-pop hover:brightness-110"
+            disabled={amount > 0 && !agreed}
+            className="mt-6 h-12 w-full rounded-2xl bg-ink text-[14px] font-extrabold text-white shadow-pop hover:brightness-110 disabled:opacity-40"
           >
             다음
           </button>

@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { REFERRAL, won } from "@/lib/referral";
 import { ArrowRight, Check, Sparkles, Zap, Star } from "lucide-react";
 import heroDumbbell from "@/assets/hero-dumbbell.png";
 import iconCalendar from "@/assets/icon-calendar.png";
@@ -429,22 +430,22 @@ function ReferralCard() {
         <div>
           <span className="pill-dark bg-white/15">동료쌤 초대</span>
           <h3 className="mt-3 text-[28px] sm:text-[32px] font-black leading-tight">
-            동료쌤을 초대하면<br />Basic 14일을 함께 무료로
+            동료쌤 한 명마다<br />{won(REFERRAL.reward)}씩, 제한 없이
           </h3>
           <p className="mt-3 text-white/85 text-[14px] max-w-md">
-            초대한 쌤이 첫 일정을 만들면 두 분 모두 14일 무료. 첫 결제 시 1개월 무료 + 초대받은 쌤 50% 할인.
+            초대받은 쌤은 가입하자마자 {won(REFERRAL.signupGift)}, 그 쌤이 첫 구독료를 결제하면 초대한 쌤은 {won(REFERRAL.reward)}을 크레딧으로 받아요. 크레딧은 구독료에서 자동으로 빠져요.
           </p>
-          <button className="mt-5 inline-flex h-12 items-center px-6 rounded-full bg-white text-primary text-[14px] font-bold transition-transform hover:-translate-y-0.5">
+          <Link to="/profile" className="mt-5 inline-flex h-12 items-center px-6 rounded-full bg-white text-primary text-[14px] font-bold transition-transform hover:-translate-y-0.5">
             동료쌤 초대하기 <ArrowRight className="ml-1 h-4 w-4" />
-          </button>
+          </Link>
         </div>
         <div className="bg-white/10 backdrop-blur rounded-2xl p-5 border border-white/20">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-white/80">팀 보너스</span>
+            <span className="text-[12px] font-bold text-white/80">{REFERRAL.bonusEvery}명 보너스</span>
             <Star className="h-4 w-4" />
           </div>
           <p className="mt-2 text-[18px] font-extrabold leading-snug">
-            같은 헬스장 트레이너 3명이 가입하면 Team Starter 체험 자동 오픈
+            {REFERRAL.bonusEvery}명이 결제할 때마다 {won(REFERRAL.bonus)}을 더 드려요. 10명, 15명도 계속돼요.
           </p>
         </div>
       </div>

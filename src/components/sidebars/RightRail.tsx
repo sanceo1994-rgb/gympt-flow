@@ -25,6 +25,7 @@ import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
 import { TrainerRankingSection } from "@/components/sidebars/TrainerRankingSection";
 import { planBadgeClasses } from "@/lib/subscription-plans";
+import { REFERRAL, won } from "@/lib/referral";
 
 type AppAd = {
   id: string;
@@ -228,8 +229,8 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
         audience: "trainer",
         placement: "mobile_menu",
         label: "EVENT",
-        title: "동료 초대 +\nBasic 14일 무료",
-        description: "초대한 동료가 첫 일정을 만들면 두 분 모두 14일 무료.",
+        title: `동료 초대할 때마다\n${won(REFERRAL.reward)}`,
+        description: `동료가 첫 구독료를 결제하면 크레딧으로 드려요. 인원 제한은 없어요.`,
         cta_label: "트레이너 초대 링크 복사",
         cta_href: "",
         tone: "primary",
