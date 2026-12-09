@@ -1329,9 +1329,7 @@ function AdsSection() {
 
   const load = () => {
     supabase
-      .from("app_ads" as never)
-      .select("id,audience,placement,label,title,description,cta_label,cta_href,tone,is_active,image_url,starts_at,ends_at,advertiser_name,advertiser_contact,revenue_amount,paid_at")
-      .order("priority", { ascending: true })
+      .rpc("admin_list_ads")
       .then(({ data }) => setAds((data ?? []) as unknown as Ad[]));
   };
 

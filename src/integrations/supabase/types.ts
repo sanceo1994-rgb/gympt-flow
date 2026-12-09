@@ -1423,6 +1423,10 @@ export type Database = {
       }
     }
     Functions: {
+      admin_list_ads: {
+        Args: never
+        Returns: Database["public"]["Tables"]["app_ads"]["Row"][]
+      }
       assign_unregistered_roster: {
         Args: {
           p_duration_minutes?: number
@@ -1520,6 +1524,10 @@ export type Database = {
         }
       }
       generate_trainer_referral_code: { Args: never; Returns: string }
+      get_my_student_avatars: {
+        Args: never
+        Returns: { avatar_url: string | null; id: string }[]
+      }
       get_public_booking_schedule: {
         Args: { _booking_token: string }
         Returns: Json

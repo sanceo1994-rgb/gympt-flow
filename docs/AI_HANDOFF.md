@@ -40,10 +40,21 @@ another agent's changes just because they are uncommitted.
   - Kakao quick login needs `KAKAO_APP_ID` in `.env` and Vercel. Without it the login
     page falls back to the OAuth redirect.
   - Every new migration must also reach prod before the live site needs it.
-  - Known difference: `trainer_dashboard_responses` is `security_invoker` on prod.
-    On dev it bypasses RLS and `anon` can read it. Fix dev with a migration.
   - `is_admin()` trusts an email address. Keep email confirmation on in prod and
     have the owner register that address before opening signup.
+- **RLS audit (2026-12-09)**: `20261209004300_close_rls_gaps` is on dev, **not on prod
+  yet**. It sorts before the unapplied `20261209004320` on purpose, so either can be
+  pushed without the other blocking it.
+  - `trainer_profiles` and `app_ads` have column-level SELECT grants. `select("*")` on
+    them fails, and a new column must be granted before the app can read it. The admin
+    page reads ads through `admin_list_ads()`.
+  - Trainers no longer read members' `profiles` rows; photos come from
+    `get_my_student_avatars()`. The deployed site still uses the old query and shows
+    no member photos to trainers until this code is deployed.
+  - Roster rows no longer receive the member's email. Emails stored before are kept.
+  - Still open: free plan upgrades (`subscription_plan` by function or direct update),
+    to close with payments; roster access by email match while email is unconfirmed,
+    to close with phone verification; `get_week_points` answers for any user id.
 - **Never replay `supabase/migrations/` onto an empty database.** No migration creates
   `trainer_profiles`, and `20260618190000` seeds test accounts. Use the baseline.
 - **Booking runs in two rounds (owner's decision).** PT members pick first and the

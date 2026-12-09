@@ -701,7 +701,7 @@ function Schedule() {
         roster.student_user_id ? [roster.student_user_id] : [],
       );
       const { data: studentProfiles } = studentUserIds.length
-        ? await supabase.from("profiles").select("id,avatar_url").in("id", studentUserIds)
+        ? await supabase.rpc("get_my_student_avatars")
         : { data: [] as { id: string; avatar_url: string | null }[] };
       const avatarByUserId = new Map(
         (studentProfiles ?? []).map((profile) => [profile.id, profile.avatar_url]),
