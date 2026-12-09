@@ -40,6 +40,12 @@ tools mid-task never causes lost work, confusion, or database drift.
   grants, and seed data. Partially applied versions must not be marked applied.
 - Before and after database work, run `npm run db:status`.
 
+## Local ports
+
+- `npm run dev` always uses 8080 (dev database). 8081 is reserved for the check
+  against the prod database in `C:\dev\gympt-live-test`. Both are registered as
+  login redirect URLs, so do not change them or let Vite pick another port.
+
 ## 4. Handoff between AI tools
 
 - Read `docs/AI_HANDOFF.md` at the start of every session.
