@@ -183,6 +183,10 @@ another agent's changes just because they are uncommitted.
 ## Current database state
 
 - Linked Supabase project: `symnrjcgtltcgizwbaax`
+- 2026-12-12: `20261211171928_trainer_billing_automation_and_admin_quotas.sql` is applied
+  to **dev only** (enables pg_cron and schedules `expire-trainer-subscriptions`). The future
+  PortOne webhook must call `apply_trainer_subscription_payment(...)` with the service role;
+  trainers can no longer switch themselves to a paid plan.
 - 2026-12-12: `20261211170401_admin_trainer_subscriptions.sql` (/admin → 구독 tab) is
   applied to **dev only**; apply it to prod together with the one below before merging.
 - 2026-12-11: `20261211041609_email_login_method.sql` is applied to **dev only**.

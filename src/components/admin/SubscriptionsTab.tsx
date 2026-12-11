@@ -27,6 +27,12 @@ type SubscriptionRow = {
   cancel_at_period_end: boolean;
   provider: string | null;
   credit_balance: number;
+  credit_pending: number;
+  alimtalk_plan_limit: number;
+  alimtalk_monthly_limit: number;
+  alimtalk_is_custom: boolean;
+  alimtalk_extra: number;
+  payments_to_review: number;
   last_payment_at: string | null;
   last_payment_amount: number | null;
   last_payment_status: string | null;
@@ -36,8 +42,15 @@ type SubscriptionRow = {
 
 type AdminLogEntry = {
   at: string;
+  action: string;
   note: string | null;
-  to: { plan_id: string; status: Status };
+  detail: {
+    to?: { plan_id: string; status: Status };
+    monthly_to?: number | null;
+    extra_delta?: number;
+    amount?: number;
+    from_plan?: string;
+  };
 };
 
 type BillingEvent = {
@@ -73,7 +86,7 @@ const EVENT_LABELS: Record<string, string> = {
   manual_adjustment: "수동 조정",
 };
 
-type Filter = "all" | "paid" | "free" | "past_due" | "cancelling" | "renewing";
+type Filter = "all" | "paid" | "free" | "past_due" | "cancelling" | "renewing" | "review";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "전체" },
@@ -82,7 +95,14 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "renewing", label: "7일 내 갱신" },
   { key: "cancelling", label: "해지 예정" },
   { key: "past_due", label: "결제 실패" },
+  { key: "review", label: "결제 확인 필요" },
 ];
+
+const EVENT_STATUS: Record<string, string> = {
+  failed: "실패",
+  pending: "확인 필요",
+  refunded: "환불",
+};
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const day = (iso: string | null) =>
@@ -152,6 +172,7 @@ export function SubscriptionsTab() {
       if (filter === "past_due" && row.status !== "past_due") return false;
       if (filter === "cancelling" && !(isPaid(row) && row.cancel_at_period_end)) return false;
       if (filter === "renewing" && !renewsSoon(row)) return false;
+      if (filter === "review" && row.payments_to_review === 0) return false;
       if (!q) return true;
       return [row.trainer_name, row.gym, row.email].some((v) => v?.toLowerCase().includes(q));
     });
@@ -164,7 +185,7 @@ export function SubscriptionsTab() {
         <h2 className="text-[16px] font-black text-ink">트레이너 구독 관리</h2>
       </div>
       <p className="mt-1 text-[12.5px] text-ink-soft">
-        요금제·결제 상태·다음 결제일을 보고, 필요하면 직접 바꿀 수 있어요. 바꾼 내용은 기록으로 남아요.
+        결제가 끝나면 요금제가 자동으로 바뀌어요. 체험·연장·알림톡·크레딧은 여기서 직접 조정할 수 있고, 바꾼 내용은 기록으로 남아요.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -204,7 +225,7 @@ export function SubscriptionsTab() {
       {error && <p className="mt-3 text-[12px] font-bold text-destructive">{error}</p>}
 
       <div className="mt-3 overflow-x-auto rounded-xl border border-border">
-        <table className="w-full min-w-[880px] text-[13px]">
+        <table className="w-full min-w-[960px] text-[13px]">
           <thead className="bg-surface-muted">
             <tr className="text-[11px] font-bold text-ink-soft [&>th]:whitespace-nowrap">
               <th className="px-3 py-2.5 text-left">트레이너</th>
@@ -212,6 +233,7 @@ export function SubscriptionsTab() {
               <th className="px-3 py-2.5 text-center">상태</th>
               <th className="px-3 py-2.5 text-center">결제 주기</th>
               <th className="px-3 py-2.5 text-center">다음 결제일</th>
+              <th className="px-3 py-2.5 text-right">알림톡 (월 + 추가)</th>
               <th className="px-3 py-2.5 text-right">크레딧</th>
               <th className="px-3 py-2.5 text-right">최근 결제</th>
               <th className="px-3 py-2.5 text-center">관리</th>
@@ -220,13 +242,13 @@ export function SubscriptionsTab() {
           <tbody className="divide-y divide-border">
             {rows === null ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center">
+                <td colSpan={9} className="py-10 text-center">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin text-primary" />
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-[12.5px] font-semibold text-ink-soft">
+                <td colSpan={9} className="py-10 text-center text-[12.5px] font-semibold text-ink-soft">
                   해당하는 트레이너가 없어요.
                 </td>
               </tr>
@@ -265,7 +287,15 @@ export function SubscriptionsTab() {
                     {row.plan_id === "free" ? "—" : day(row.current_period_end)}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink">
+                    {row.alimtalk_monthly_limit.toLocaleString()}
+                    {row.alimtalk_extra > 0 && <span className="text-ink-soft"> + {row.alimtalk_extra.toLocaleString()}</span>}
+                    {row.alimtalk_is_custom && <p className="text-[10.5px] font-bold text-primary">직접 설정</p>}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink">
                     {row.credit_balance > 0 ? won(row.credit_balance) : "—"}
+                    {row.credit_pending > 0 && (
+                      <p className="text-[10.5px] text-ink-soft">대기 {won(row.credit_pending)}</p>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                     {row.last_payment_at ? (
@@ -274,6 +304,9 @@ export function SubscriptionsTab() {
                           {won(row.last_payment_amount ?? 0)}
                         </p>
                         <p className="text-[11px] text-ink-soft">{day(row.last_payment_at)}</p>
+                        {row.payments_to_review > 0 && (
+                          <p className="text-[10.5px] font-extrabold text-amber-700">확인 필요 {row.payments_to_review}건</p>
+                        )}
                       </>
                     ) : (
                       <span className="text-ink-soft">—</span>
@@ -284,7 +317,7 @@ export function SubscriptionsTab() {
                       type="button"
                       onClick={() => setEditing(row)}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-ink text-white hover:brightness-110"
-                      title="구독 관리"
+                      title="구독·알림톡·크레딧 관리"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -319,6 +352,43 @@ function Stat({ label, value, hint, danger }: { label: string; value: string; hi
   );
 }
 
+type Section = "plan" | "alimtalk" | "credit";
+
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "plan", label: "요금제" },
+  { key: "alimtalk", label: "알림톡" },
+  { key: "credit", label: "크레딧" },
+];
+
+const ERRORS: Record<string, string> = {
+  "not enough alimtalk": "남은 추가 알림톡보다 많이 뺄 수 없어요.",
+  "not enough credit": "남은 크레딧보다 많이 뺄 수 없어요.",
+  "invalid alimtalk limit": "월 알림톡은 0~100,000건 사이로 넣어주세요.",
+  "invalid credit amount": "크레딧 금액을 확인해주세요.",
+  "invalid expiry": "만료일은 오늘 이후로 골라주세요.",
+};
+
+function logText(entry: AdminLogEntry) {
+  const d = entry.detail ?? {};
+  switch (entry.action) {
+    case "subscription":
+      return `${PLANS.find((p) => p.id === d.to?.plan_id)?.label ?? d.to?.plan_id} / ${
+        d.to ? (STATUS[d.to.status]?.label ?? d.to.status) : ""
+      }`;
+    case "alimtalk": {
+      const parts = [`월 ${d.monthly_to == null ? "요금제 기본" : `${d.monthly_to.toLocaleString()}건`}`];
+      if (d.extra_delta) parts.push(`추가 ${d.extra_delta > 0 ? "+" : ""}${d.extra_delta.toLocaleString()}건`);
+      return `알림톡 ${parts.join(", ")}`;
+    }
+    case "credit":
+      return `크레딧 ${(d.amount ?? 0) > 0 ? "+" : ""}${won(d.amount ?? 0)}`;
+    case "auto_expire":
+      return `기간 만료로 Free 전환 (${PLANS.find((p) => p.id === d.from_plan)?.label ?? d.from_plan})`;
+    default:
+      return entry.action;
+  }
+}
+
 function EditSubscriptionDialog({
   row,
   onClose,
@@ -328,11 +398,17 @@ function EditSubscriptionDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [section, setSection] = useState<Section>("plan");
   const [planId, setPlanId] = useState(row.plan_id);
   const [status, setStatus] = useState<Status>(row.status);
   const [billingInterval, setBillingInterval] = useState(row.billing_interval);
   const [periodEnd, setPeriodEnd] = useState(toDateInput(row.current_period_end));
   const [cancelAtEnd, setCancelAtEnd] = useState(row.cancel_at_period_end);
+  const [customMonthly, setCustomMonthly] = useState(row.alimtalk_is_custom);
+  const [monthly, setMonthly] = useState(String(row.alimtalk_monthly_limit));
+  const [extraDelta, setExtraDelta] = useState("");
+  const [creditDelta, setCreditDelta] = useState("");
+  const [creditExpires, setCreditExpires] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -354,106 +430,236 @@ function EditSubscriptionDialog({
     };
   }, [row.trainer_id]);
 
+  const toInt = (v: string) => (v.trim() === "" ? 0 : Math.trunc(Number(v.replace(/,/g, ""))));
+
   const save = async () => {
-    setSaving(true);
     setError(null);
-    const { error: saveError } = await supabase.rpc(
-      "admin_update_trainer_subscription" as never,
-      {
-        p_trainer_id: row.trainer_id,
-        p_plan_id: planId,
-        p_status: status,
-        p_billing_interval: billingInterval,
-        // End of the chosen day, in the admin's time zone.
-        p_current_period_end:
-          planId === "free" || !periodEnd ? null : new Date(`${periodEnd}T23:59:59`).toISOString(),
-        p_cancel_at_period_end: planId === "free" ? false : cancelAtEnd,
-        p_note: note.trim() || null,
-      } as never,
-    );
+    let rpc: { name: string; args: Record<string, unknown> };
+    if (section === "plan") {
+      rpc = {
+        name: "admin_update_trainer_subscription",
+        args: {
+          p_trainer_id: row.trainer_id,
+          p_plan_id: planId,
+          p_status: status,
+          p_billing_interval: billingInterval,
+          // End of the chosen day, in the admin's time zone.
+          p_current_period_end:
+            planId === "free" || !periodEnd ? null : new Date(`${periodEnd}T23:59:59`).toISOString(),
+          p_cancel_at_period_end: planId === "free" ? false : cancelAtEnd,
+          p_note: note.trim() || null,
+        },
+      };
+    } else if (section === "alimtalk") {
+      const delta = toInt(extraDelta);
+      const limit = customMonthly ? toInt(monthly) : null;
+      if (Number.isNaN(delta) || (limit !== null && Number.isNaN(limit))) {
+        setError("숫자로 넣어주세요.");
+        return;
+      }
+      rpc = {
+        name: "admin_set_trainer_alimtalk",
+        args: { p_trainer_id: row.trainer_id, p_monthly_limit: limit, p_extra_delta: delta, p_note: note.trim() || null },
+      };
+    } else {
+      const amount = toInt(creditDelta);
+      if (!amount || Number.isNaN(amount)) {
+        setError("더하거나 뺄 금액을 넣어주세요. 빼려면 앞에 - 를 붙여요.");
+        return;
+      }
+      rpc = {
+        name: "admin_adjust_trainer_credit",
+        args: {
+          p_trainer_id: row.trainer_id,
+          p_amount: amount,
+          p_expires_at: amount > 0 && creditExpires ? new Date(`${creditExpires}T23:59:59`).toISOString() : null,
+          p_note: note.trim() || null,
+        },
+      };
+    }
+    setSaving(true);
+    const { error: saveError } = await supabase.rpc(rpc.name as never, rpc.args as never);
     setSaving(false);
     if (saveError) {
-      setError("저장하지 못했어요. 잠시 후 다시 시도해주세요.");
+      setError(ERRORS[saveError.message] ?? "저장하지 못했어요. 잠시 후 다시 시도해주세요.");
       return;
     }
     onSaved();
   };
 
   const field = "mt-1.5 h-10 w-full rounded-xl bg-surface-muted/80 px-3 text-[14px] font-bold text-ink outline-none focus:bg-white focus:ring-2 focus:ring-primary";
-  const log = [...(row.admin_log ?? [])].reverse().slice(0, 5);
+  const label = "text-[12px] font-bold text-ink/65";
+  const log = (row.admin_log ?? []).slice(0, 6);
+  const extraAfter = row.alimtalk_extra + (Number.isNaN(toInt(extraDelta)) ? 0 : toInt(extraDelta));
+  const creditAfter = row.credit_balance + (Number.isNaN(toInt(creditDelta)) ? 0 : toInt(creditDelta));
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-[520px] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{row.trainer_name} 구독 관리</DialogTitle>
+          <DialogTitle>{row.trainer_name} 관리</DialogTitle>
           <DialogDescription>
-            실제 결제는 일어나지 않아요. 체험 제공, 결제 문제 해결, 수동 연장처럼 직접 바꿔야 할 때 써요.
+            여기서 바꿔도 실제 결제는 일어나지 않아요. 체험 제공, 결제 문제 해결, 보상처럼 직접 손봐야 할 때 써요.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="text-[12px] font-bold text-ink/65">요금제</span>
-            <select value={planId} onChange={(e) => setPlanId(e.target.value)} className={field}>
-              {PLANS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="text-[12px] font-bold text-ink/65">상태</span>
-            <select value={status} onChange={(e) => setStatus(e.target.value as Status)} className={field}>
-              {(Object.keys(STATUS) as Status[]).map((s) => (
-                <option key={s} value={s}>
-                  {STATUS[s].label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {planId !== "free" && (
-            <>
-              <label className="block">
-                <span className="text-[12px] font-bold text-ink/65">결제 주기</span>
-                <select
-                  value={billingInterval}
-                  onChange={(e) => setBillingInterval(e.target.value as "monthly" | "annual")}
-                  className={field}
-                >
-                  <option value="monthly">월간</option>
-                  <option value="annual">연간</option>
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-[12px] font-bold text-ink/65">다음 결제일 (이용 기간 끝)</span>
-                <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} className={field} />
-              </label>
-              <label className="col-span-2 flex items-center gap-2 text-[13px] font-bold text-ink">
-                <input
-                  type="checkbox"
-                  checked={cancelAtEnd}
-                  onChange={(e) => setCancelAtEnd(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--color-primary)]"
-                />
-                이용 기간이 끝나면 해지
-              </label>
-            </>
-          )}
-          <label className="col-span-2 block">
-            <span className="text-[12px] font-bold text-ink/65">바꾸는 이유 (기록용)</span>
-            <input
-              value={note}
-              maxLength={300}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="예: 결제 오류로 1주일 연장"
-              className={field}
-            />
-          </label>
+        <div className="grid grid-cols-3 gap-1 rounded-full bg-surface-muted p-1">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => {
+                setSection(s.key);
+                setError(null);
+              }}
+              className={`h-8 rounded-full text-[12.5px] font-extrabold transition ${
+                section === s.key ? "bg-white text-ink shadow-sm" : "text-ink-soft hover:text-ink"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-2 rounded-xl bg-surface-muted/60 p-3">
+        {section === "plan" && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className={label}>요금제</span>
+              <select value={planId} onChange={(e) => setPlanId(e.target.value)} className={field}>
+                {PLANS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className={label}>상태</span>
+              <select value={status} onChange={(e) => setStatus(e.target.value as Status)} className={field}>
+                {(Object.keys(STATUS) as Status[]).map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS[s].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {planId !== "free" && (
+              <>
+                <label className="block">
+                  <span className={label}>결제 주기</span>
+                  <select
+                    value={billingInterval}
+                    onChange={(e) => setBillingInterval(e.target.value as "monthly" | "annual")}
+                    className={field}
+                  >
+                    <option value="monthly">월간</option>
+                    <option value="annual">연간</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={label}>{status === "trialing" ? "체험 끝나는 날" : "다음 결제일 (이용 기간 끝)"}</span>
+                  <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} className={field} />
+                </label>
+                <label className="col-span-2 flex items-center gap-2 text-[13px] font-bold text-ink">
+                  <input
+                    type="checkbox"
+                    checked={cancelAtEnd}
+                    onChange={(e) => setCancelAtEnd(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--color-primary)]"
+                  />
+                  이용 기간이 끝나면 해지
+                </label>
+                <p className="col-span-2 text-[11.5px] leading-relaxed text-ink-soft">
+                  체험이나 해지 예정은 끝나는 날 밤에 자동으로 Free로 바뀌어요. 결제 실패는 이용 기간이 끝나고 7일 뒤에 Free로 바뀌어요.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {section === "alimtalk" && (
+          <div className="grid gap-3">
+            <div className="rounded-xl bg-surface-muted/60 p-3 text-[12.5px] text-ink">
+              지금: 매월 <b>{row.alimtalk_monthly_limit.toLocaleString()}건</b>
+              {row.alimtalk_is_custom ? " (직접 설정)" : ` (${row.plan_name} 기본)`} + 추가{" "}
+              <b>{row.alimtalk_extra.toLocaleString()}건</b>
+            </div>
+            <label className="flex items-center gap-2 text-[13px] font-bold text-ink">
+              <input
+                type="checkbox"
+                checked={customMonthly}
+                onChange={(e) => setCustomMonthly(e.target.checked)}
+                className="h-4 w-4 accent-[var(--color-primary)]"
+              />
+              매월 받는 알림톡 수를 직접 정하기
+            </label>
+            {customMonthly ? (
+              <label className="block">
+                <span className={label}>매월 알림톡 (건)</span>
+                <input inputMode="numeric" value={monthly} onChange={(e) => setMonthly(e.target.value)} className={field} />
+              </label>
+            ) : (
+              <p className="-mt-1 text-[11.5px] text-ink-soft">
+                요금제 기본값을 써요 ({row.alimtalk_plan_limit.toLocaleString()}건). 요금제가 바뀌면 같이 바뀌어요.
+              </p>
+            )}
+            <label className="block">
+              <span className={label}>추가 알림톡 더하기 / 빼기 (건)</span>
+              <input
+                inputMode="numeric"
+                value={extraDelta}
+                onChange={(e) => setExtraDelta(e.target.value)}
+                placeholder="예: 100, 빼려면 -50"
+                className={field}
+              />
+              <span className="mt-1 block text-[11.5px] text-ink-soft">
+                추가 알림톡은 매월 사라지지 않고 다 쓸 때까지 남아요. 저장하면 {extraAfter.toLocaleString()}건이 돼요.
+              </span>
+            </label>
+          </div>
+        )}
+
+        {section === "credit" && (
+          <div className="grid gap-3">
+            <div className="rounded-xl bg-surface-muted/60 p-3 text-[12.5px] text-ink">
+              지금 쓸 수 있는 크레딧 <b>{won(row.credit_balance)}</b>
+              {row.credit_pending > 0 && <span className="text-ink-soft"> · 대기 중 {won(row.credit_pending)}</span>}
+              <p className="mt-1 text-[11.5px] text-ink-soft">크레딧은 다음 결제 금액에서 자동으로 빠져요.</p>
+            </div>
+            <label className="block">
+              <span className={label}>더하기 / 빼기 (원)</span>
+              <input
+                inputMode="numeric"
+                value={creditDelta}
+                onChange={(e) => setCreditDelta(e.target.value)}
+                placeholder="예: 10000, 빼려면 -5000"
+                className={field}
+              />
+              <span className="mt-1 block text-[11.5px] text-ink-soft">저장하면 {won(Math.max(0, creditAfter))}이 돼요.</span>
+            </label>
+            {toInt(creditDelta) > 0 && (
+              <label className="block">
+                <span className={label}>만료일 (비우면 12개월 뒤)</span>
+                <input type="date" value={creditExpires} onChange={(e) => setCreditExpires(e.target.value)} className={field} />
+              </label>
+            )}
+          </div>
+        )}
+
+        <label className="block">
+          <span className={label}>바꾸는 이유 (기록용)</span>
+          <input
+            value={note}
+            maxLength={300}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={
+              section === "plan" ? "예: 결제 오류로 1주일 연장" : section === "alimtalk" ? "예: 오픈 이벤트 보너스" : "예: 장애 보상"
+            }
+            className={field}
+          />
+        </label>
+
+        <div className="rounded-xl bg-surface-muted/60 p-3">
           <p className="text-[12px] font-extrabold text-ink">결제 기록</p>
           {events === null ? (
             <Loader2 className="mt-2 h-4 w-4 animate-spin text-ink-soft" />
@@ -464,9 +670,11 @@ function EditSubscriptionDialog({
               {events.map((e) => (
                 <li key={e.id} className="flex items-center justify-between gap-3 text-[12px]">
                   <span className="truncate text-ink">
-                    {day(e.occurred_at)} · {EVENT_LABELS[e.event_type] ?? e.event_type}
+                    {day(e.occurred_at)} · {e.title || EVENT_LABELS[e.event_type] || e.event_type}
                     {e.status !== "succeeded" && (
-                      <span className="ml-1 font-bold text-red-600">({e.status})</span>
+                      <span className={`ml-1 font-bold ${e.status === "pending" ? "text-amber-700" : "text-red-600"}`}>
+                        ({EVENT_STATUS[e.status] ?? e.status})
+                      </span>
                     )}
                   </span>
                   <span className="shrink-0 font-bold tabular-nums text-ink">{won(e.amount)}</span>
@@ -476,12 +684,11 @@ function EditSubscriptionDialog({
           )}
           {log.length > 0 && (
             <>
-              <p className="mt-3 text-[12px] font-extrabold text-ink">관리자 변경 기록</p>
+              <p className="mt-3 text-[12px] font-extrabold text-ink">변경 기록</p>
               <ul className="mt-1.5 space-y-1">
                 {log.map((entry, index) => (
                   <li key={`${entry.at}-${index}`} className="text-[12px] text-ink-soft">
-                    {day(entry.at)} · {PLANS.find((p) => p.id === entry.to?.plan_id)?.label ?? entry.to?.plan_id} /{" "}
-                    {STATUS[entry.to?.status]?.label ?? entry.to?.status}
+                    {day(entry.at)} · {logText(entry)}
                     {entry.note && ` · ${entry.note}`}
                   </li>
                 ))}
@@ -502,7 +709,7 @@ function EditSubscriptionDialog({
             disabled={saving}
             className="h-10 rounded-full bg-primary px-4 text-[12px] font-extrabold text-white shadow-pop disabled:opacity-40"
           >
-            {saving ? "저장 중..." : "저장"}
+            {saving ? "저장 중..." : section === "plan" ? "요금제 저장" : section === "alimtalk" ? "알림톡 저장" : "크레딧 저장"}
           </button>
         </DialogFooter>
       </DialogContent>

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { RosterMemberName } from "@/components/RosterMemberName";
 import { loadRosterMemberNames } from "@/lib/roster-member-names";
@@ -305,10 +305,14 @@ function ProfilePage() {
   const [credits, setCredits] = useState<CreditRow[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [alimUsed] = useState(0);
+  const [alimQuota, setAlimQuota] = useState<{ monthly: number; extra: number } | null>(null);
+  const navigate = useNavigate();
   const [historyToast, setHistoryToast] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const plan = planById(currentPlan);
-  const alimTotal = plan.monthlyAlimtalkLimit;
+  const alimMonthly = alimQuota?.monthly ?? plan.monthlyAlimtalkLimit;
+  const alimExtra = alimQuota?.extra ?? 0;
+  const alimTotal = Math.max(1, alimMonthly);
   const waitingInvites = referrals.filter((referral) =>
     ["signed_up", "first_schedule_created"].includes(referral.status),
   ).length;
@@ -443,6 +447,12 @@ function ProfilePage() {
         ]);
 
         const loadedSubscription = subscriptionResult.data as TrainerSubscriptionRow | null;
+        const { data: quotaRows } = await supabase.rpc(
+          "get_trainer_alimtalk_quota" as never,
+          { p_trainer_id: trainerRow.id } as never,
+        );
+        const quota = ((quotaRows ?? []) as unknown as { monthly_limit: number; extra_balance: number }[])[0];
+        if (!cancelled && quota) setAlimQuota({ monthly: quota.monthly_limit, extra: quota.extra_balance });
         if (!cancelled) {
           setSubscription(loadedSubscription);
           setCurrentPlan(planById(loadedSubscription?.plan_id ?? trainerRow.subscription_plan).id);
@@ -898,7 +908,18 @@ function ProfilePage() {
   const changePlan = async (nextPlanId: PlanId) => {
     if (!trainerId) return;
     const next = planById(nextPlanId);
-    setCurrentPlan(next.id);
+    const resuming =
+      next.id === currentPlan && subscription?.cancel_at_period_end === true && next.monthlyPrice > 0;
+    if (next.id === currentPlan && !resuming) {
+      setPlanOpen(false);
+      return;
+    }
+    // Paid plans change only after the payment goes through.
+    if (next.monthlyPrice > 0 && !resuming) {
+      setPlanOpen(false);
+      void navigate({ to: "/checkout", search: { plan: next.id, billing: billingInterval } });
+      return;
+    }
     setPlanOpen(false);
     const { data, error } = await supabase.rpc(
       "set_trainer_subscription_plan" as never,
@@ -907,8 +928,16 @@ function ProfilePage() {
     if (error) {
       setHistoryToast("요금제 변경에 실패했어요. 잠시 후 다시 시도해주세요");
     } else {
-      setSubscription(data as TrainerSubscriptionRow);
-      setHistoryToast(`${next.name} 요금제로 변경되었어요`);
+      const row = data as TrainerSubscriptionRow;
+      setSubscription(row);
+      setCurrentPlan(planById(row.plan_id).id);
+      setHistoryToast(
+        resuming
+          ? "해지 예약을 취소했어요. 계속 이용할 수 있어요"
+          : row.cancel_at_period_end
+            ? "결제한 기간이 끝나면 Free로 바뀌어요"
+            : `${planById(row.plan_id).name} 요금제로 변경되었어요`,
+      );
     }
     setTimeout(() => setHistoryToast(null), 2200);
   };
@@ -1146,7 +1175,15 @@ function ProfilePage() {
                 </div>
               </div>
               <span className="shrink-0 inline-flex items-center px-2 h-6 rounded-full bg-primary/10 text-primary text-[10.5px] font-extrabold">
-                {subscription?.status === "active" ? "구독 활성" : "구독 상태 확인 중"}
+                {subscription?.cancel_at_period_end
+                  ? "기간 끝나면 해지"
+                  : subscription?.status === "past_due"
+                    ? "결제 실패"
+                    : subscription?.status === "trialing"
+                      ? "체험 중"
+                      : subscription?.status === "active" || !subscription
+                        ? "구독 활성"
+                        : "구독 상태 확인 중"}
               </span>
             </div>
 
@@ -1158,7 +1195,7 @@ function ProfilePage() {
                 <ul className="space-y-2.5">
                   <BillingRow
                     label="포함 한도"
-                    value={`학생 ${plan.activeStudentLimit}명 · 알림톡 ${plan.monthlyAlimtalkLimit.toLocaleString()}건`}
+                    value={`학생 ${plan.activeStudentLimit}명 · 알림톡 월 ${alimMonthly.toLocaleString()}건${alimExtra > 0 ? ` + 추가 ${alimExtra.toLocaleString()}건` : ""}`}
                   />
                   <BillingRow label="다음 결제일" value={formatKoreanDate(subscription?.current_period_end)} />
                   <BillingRow
@@ -1211,14 +1248,14 @@ function ProfilePage() {
                   </button>
                 </div>
                 <p className="text-[20px] font-black text-ink leading-tight">
-                  {(alimTotal - alimUsed).toLocaleString()}
+                  {(Math.max(0, alimMonthly - alimUsed) + alimExtra).toLocaleString()}
                   <span className="text-[12px] text-ink-soft font-bold">건 남음</span>
                 </p>
                 <div className="mt-3">
                   <div className="flex items-center justify-between text-[11px] font-bold text-ink-soft mb-1.5">
                     <span>이번 달 사용</span>
                     <span className="tabular-nums text-ink">
-                      {alimUsed.toLocaleString()} / {alimTotal.toLocaleString()}
+                      {alimUsed.toLocaleString()} / {alimMonthly.toLocaleString()}
                     </span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-white border border-border overflow-hidden">
@@ -1228,7 +1265,8 @@ function ProfilePage() {
                     />
                   </div>
                   <p className="mt-2 text-[11px] text-ink-soft leading-relaxed">
-                    매월 1일 {plan.monthlyAlimtalkLimit.toLocaleString()}건 자동 충전.
+                    매월 1일 {alimMonthly.toLocaleString()}건 자동 충전.
+                    {alimExtra > 0 ? ` 추가 ${alimExtra.toLocaleString()}건은 다 쓸 때까지 남아요.` : ""}
                   </p>
                 </div>
               </div>
@@ -1338,7 +1376,7 @@ function ProfilePage() {
           <DialogHeader>
             <DialogTitle>요금제 변경</DialogTitle>
             <DialogDescription>
-              언제든 업/다운그레이드 할 수 있어요. 변경분은 일할 계산돼 다음 결제에 반영돼요.
+              유료 요금제는 결제가 끝나면 바로 바뀌어요. Free로 바꾸면 결제한 기간이 끝난 뒤에 바뀌어요.
             </DialogDescription>
           </DialogHeader>
           <div className="grid sm:grid-cols-3 gap-3 mt-2">
