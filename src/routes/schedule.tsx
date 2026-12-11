@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadMemberNotes } from "@/lib/member-notes";
+import { RosterMemberName } from "@/components/RosterMemberName";
+import { loadRosterMemberNames } from "@/lib/roster-member-names";
 import { AppShell } from "@/components/AppShell";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -268,6 +270,7 @@ const WEEK_LABELS = ["이번 주", "다음 주", "다다음 주", "3주 뒤", "4
 type Status = "응답완료" | "응답대기" | "불가" | "미가입" | "미발송";
 type Student = {
   name: string;
+  profileName?: string | null;
   avatarUrl?: string | null;
   status: Status;
   picks: string[];
@@ -734,9 +737,10 @@ function Schedule() {
       const studentUserIds = activeRosters.flatMap((roster) =>
         roster.student_user_id ? [roster.student_user_id] : [],
       );
-      const { data: studentProfiles } = studentUserIds.length
-        ? await supabase.rpc("get_my_student_avatars")
-        : { data: [] as { id: string; avatar_url: string | null }[] };
+      const [{ data: studentProfiles }, memberNames] = await Promise.all([
+        studentUserIds.length ? supabase.rpc("get_my_student_avatars") : { data: [] },
+        studentUserIds.length ? loadRosterMemberNames() : new Map(),
+      ]);
       const avatarByUserId = new Map(
         (studentProfiles ?? []).map((profile) => [profile.id, profile.avatar_url]),
       );
@@ -914,6 +918,7 @@ function Schedule() {
           activeRosters.map((roster) => ({
             name: nameOf(roster),
             rosterName: roster.student_name,
+            profileName: memberNames.get(roster.id),
             note: noteOf(roster),
             avatarUrl: roster.student_user_id
               ? (avatarByUserId.get(roster.student_user_id) ?? null)
@@ -1056,6 +1061,7 @@ function Schedule() {
         return {
           name: nameOf(roster),
           rosterName: roster.student_name,
+          profileName: memberNames.get(roster.id),
           note: noteOf(roster),
           avatarUrl: roster.student_user_id
             ? (avatarByUserId.get(roster.student_user_id) ?? null)
@@ -1993,7 +1999,7 @@ function Schedule() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-[13px] font-bold text-ink">
-                          {s.name} {s.isOt && <OtChip />}
+                          <RosterMemberName name={s.name} profileName={s.profileName} /> {s.isOt && <OtChip />}
                         </p>
                         <p className="text-[11px] text-ink-soft">
                           최근 PT {s.lastPT} · 잔여{" "}
@@ -2059,7 +2065,7 @@ function Schedule() {
                             {s.name[0]}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-[13px] font-bold text-ink">{s.name}</p>
+                            <p className="text-[13px] font-bold text-ink"><RosterMemberName name={s.name} profileName={s.profileName} /></p>
                             <p className="text-[11px] text-ink-soft">
                               등록 {s.joinedAt} · 아직 요청을 보내지 않았어요
                             </p>
@@ -2572,7 +2578,7 @@ function Schedule() {
                       <MemberAvatar student={s} />
                       <div className="min-w-0 leading-tight">
                         <p className="font-bold text-ink text-[13px]">
-                          {s.name}
+                          <RosterMemberName name={s.name} profileName={s.profileName} />
                           {s.isOt && <OtChip />}
                         </p>
                         <MemberNote note={s.note} />
@@ -2697,7 +2703,7 @@ function Schedule() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-bold text-ink text-[13.5px] truncate" title={s.note || undefined}>
-                      {s.name}
+                      <RosterMemberName name={s.name} profileName={s.profileName} />
                       {s.isOt && <OtChip />}
                       {s.note && (
                         <span className="ml-1.5 text-[10.5px] font-semibold text-ink-soft">{s.note}</span>
@@ -2801,19 +2807,14 @@ function Schedule() {
             </SheetTitle>
             <SheetDescription>
               배정된 회원을 클릭한 뒤, 옮기고 싶은 칸을 누르세요.{" "}
-              <b className="text-primary">파란색</b>은 선택된 회원이 희망한 시간이에요.
+              칸 아래 파란 표시로 회원이 고른 10분 구간을 확인할 수 있어요.
             </SheetDescription>
           </SheetHeader>
 
           <div className="mt-5 space-y-4">
             {(() => {
               const active = STUDENTS.find((s) => s.name === activeName);
-              const wishSet = new Set(
-                (active?.picks ?? [])
-                  .map(parsePick)
-                  .filter(Boolean)
-                  .map((p) => `${p!.day}-${p!.hour}`),
-              );
+              const wishCells = new Set(active?.cells);
               const cellsByKey = new Map<string, Assignment[]>();
               for (const a of assignments) {
                 cellsByKey.set(slotKeyOf(a), [...(cellsByKey.get(slotKeyOf(a)) ?? []), a]);
@@ -2841,12 +2842,16 @@ function Schedule() {
                             const key = `${d}-${h}`;
                             const isClosed = closed.has(key);
                             const cell = cellsByKey.get(key) ?? [];
-                            const isWish = wishSet.has(key);
+                            const wishedMinutes = HOUR_CELLS.filter((minute) =>
+                              wishCells.has(cellKey(d, h * 60 + minute)),
+                            );
+                            const isWish = wishedMinutes.length > 0;
                             const isMine = cell.some((a) => a.name === activeName);
                             return (
                               <button
                                 key={key}
                                 disabled={isClosed}
+                                aria-label={`${d}요일 ${h}시${isWish ? ` · 희망 구간 ${wishedMinutes.join(", ")}분부터 각 10분` : ""}`}
                                 onClick={() => {
                                   if (!activeName) return;
                                   openMove(activeName, d, h);
@@ -2884,6 +2889,13 @@ function Schedule() {
                                     </span>
                                   ))
                                 )}
+                                {!isClosed && isWish && (
+                                  <span className="absolute inset-x-0.5 bottom-0.5 grid h-1.5 grid-cols-6 gap-px" aria-hidden>
+                                    {HOUR_CELLS.map((minute) => (
+                                      <span key={minute} className={wishedMinutes.includes(minute) ? "rounded-sm bg-blue-600" : "rounded-sm bg-blue-100"} />
+                                    ))}
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
@@ -2915,7 +2927,7 @@ function Schedule() {
                               className="h-5 w-5 rounded-full object-cover"
                             />
                           )}
-                          {a.name}
+                          <RosterMemberName name={a.name} profileName={studentByName.get(a.name)?.profileName} />
                           {studentByName.get(a.name)?.note && (
                             <span className="max-w-[90px] truncate text-[10px] font-semibold opacity-70">
                               {studentByName.get(a.name)!.note}
@@ -2961,8 +2973,7 @@ function Schedule() {
               {pendingMove && formatClockRange(pendingMove.start, pendingMove.minutes)}로 확정할까요?
             </DialogTitle>
             <DialogDescription>
-              시작 시각은 10분 단위로 조정할 수 있어요. 확정하면 즉시 학생에게 카카오톡 알림이
-              발송돼요.
+              시작 시각과 수업 길이를 선택하세요. 파란색은 수업 전체가 회원의 희망 시간에 들어오는 시각이에요.
             </DialogDescription>
           </DialogHeader>
           {pendingMove && (
@@ -3003,6 +3014,30 @@ function Schedule() {
                     앞 수업에 붙이기 ({formatClock(previousEnd)})
                   </button>
                 )}
+              </div>
+              <div className="grid grid-cols-6 gap-1" role="group" aria-label="10분 단위 시작 시각">
+                {HOUR_CELLS.map((minute) => {
+                  const start = Math.floor(pendingMove.start / 60) * 60 + minute;
+                  const isSelected = start === pendingMove.start;
+                  const isPreferred = isWithinPicks(activeName, { ...pendingMove, start });
+                  return (
+                    <button
+                      key={minute}
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`${formatClock(start)} 시작${isPreferred ? ", 회원 희망 시간" : ""}`}
+                      disabled={!canStartAt(pendingMove, start)}
+                      onClick={() => setPendingMove({ ...pendingMove, start })}
+                      className={`h-9 rounded-lg border text-[11px] font-bold tabular-nums disabled:opacity-30 ${
+                        isSelected ? "border-primary bg-primary text-white"
+                          : isPreferred ? "border-blue-200 bg-blue-50 text-blue-800"
+                            : "border-border bg-white text-ink hover:bg-muted"
+                      }`}
+                    >
+                      {formatClock(start)}
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="수업 길이">
                 {[...new Set([...SESSION_LENGTH_OPTIONS, pendingMove.minutes])]
@@ -3540,7 +3575,7 @@ function Schedule() {
                       <span className="h-5 w-5 rounded-md border-2 border-border bg-surface-muted shrink-0" />
                       <MemberAvatar student={s} size="h-8 w-8" />
                       <div className="flex-1 min-w-0 leading-tight">
-                        <p className="text-[13px] font-bold text-ink">{s.name}</p>
+                        <p className="text-[13px] font-bold text-ink"><RosterMemberName name={s.name} profileName={s.profileName} /></p>
                         <MemberNote note={s.note} />
                         <p className="text-[11px] text-ink-soft">
                           {isManual
@@ -3850,7 +3885,9 @@ function Schedule() {
                     {name[0]}
                   </span>
                 )}
-                <span className="truncate text-[14px] font-extrabold text-ink">{name}</span>
+                <span className="truncate text-[14px] font-extrabold text-ink">
+                  <RosterMemberName name={name} profileName={studentByName.get(name)?.profileName} />
+                </span>
               </div>
             ))}
           </div>

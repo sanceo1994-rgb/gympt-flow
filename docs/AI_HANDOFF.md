@@ -1,5 +1,19 @@
 # AI handoff
 
+## Roster names and quick scheduling (2026-12-11)
+
+- Trainer-entered names stay primary. Linked members' self-set profile names
+  appear in parentheses in student management, quick scheduling and confirmed
+  sessions in the trainer profile. Student management searches both names.
+- Migration `20261211063623_add_trainer_roster_member_names` is applied to dev.
+  Before deploying the feature to prod, apply it through the guarded production
+  workflow. The RPC exposes only roster IDs and profile display names for the
+  current trainer. Verified with the dev trainer role: no foreign rows, and
+  anonymous callers cannot execute it.
+- Quick scheduling's manual adjustment grid shows the member's actual 10-minute
+  picks. The confirmation dialog allows direct 10-minute start selection and
+  keeps duration, overlap and out-of-preference checks.
+
 ## Social sharing and connection check (2026-12-11)
 
 - Verified GitHub access to `sanceo1994-rgb/gympt-flow` and signed-in Vercel access.

@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { loadMemberNotes, saveMemberNotes } from "@/lib/member-notes";
+import { RosterMemberName } from "@/components/RosterMemberName";
+import { loadRosterMemberNames } from "@/lib/roster-member-names";
 import { AppShell } from "@/components/AppShell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -54,6 +56,7 @@ const STATUS_LABEL: Record<Status, string> = {
 type Student = {
   id: string;
   name: string;
+  profileName?: string | null;
   email: string;
   phone: string;
   joinedAt: string;
@@ -181,12 +184,15 @@ function StudentsPage() {
       );
       setStudents([]);
     } else {
-      const notes = await loadMemberNotes(trainer.id);
+      const [notes, memberNames] = await Promise.all([
+        loadMemberNotes(trainer.id),
+        loadRosterMemberNames(),
+      ]);
       setNotesReady(notes !== null);
       setStudents(
         ((data ?? []) as unknown as Record<string, unknown>[]).map((row) => {
           const student = normalizeRosterRow(row);
-          return { ...student, memo: notes?.get(student.id) ?? student.memo };
+          return { ...student, profileName: memberNames.get(student.id), memo: notes?.get(student.id) ?? student.memo };
         }),
       );
     }
@@ -201,7 +207,8 @@ function StudentsPage() {
   const sorted = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const list = students.filter(
-      (s) => !needle || matchesKoreanSearch(s.name, needle) || s.phone.includes(needle),
+      (s) => !needle || matchesKoreanSearch(s.name, needle) ||
+        matchesKoreanSearch(s.profileName ?? "", needle) || s.phone.includes(needle),
     );
 
     return [...list].sort((a, b) => {
@@ -525,7 +532,7 @@ function StudentsPage() {
                     onClick={() => navigate({ to: "/pt-history" })}
                     className="mx-auto block font-bold text-ink hover:text-primary"
                   >
-                    {s.name}
+                    <RosterMemberName name={s.name} profileName={s.profileName} />
                   </button>
                   <p className="text-[10.5px] text-muted-foreground mt-0.5 tabular-nums">
                     {s.joinedAt}
@@ -598,7 +605,7 @@ function StudentsPage() {
                   onClick={() => navigate({ to: "/pt-history" })}
                   className="font-bold text-ink text-[14px] hover:text-primary text-left truncate"
                 >
-                  {s.name}
+                  <RosterMemberName name={s.name} profileName={s.profileName} />
                 </button>
                 <p className="text-[11px] text-muted-foreground tabular-nums">{s.phone || "-"}</p>
               </div>

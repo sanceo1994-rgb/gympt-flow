@@ -1524,6 +1524,10 @@ export type Database = {
         }
       }
       generate_trainer_referral_code: { Args: never; Returns: string }
+      get_my_roster_member_names: {
+        Args: Record<PropertyKey, never>
+        Returns: { roster_id: string; display_name: string }[]
+      }
       get_my_student_avatars: {
         Args: never
         Returns: { avatar_url: string | null; id: string }[]

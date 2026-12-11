@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { RosterMemberName } from "@/components/RosterMemberName";
+import { loadRosterMemberNames } from "@/lib/roster-member-names";
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -51,6 +53,7 @@ export const Route = createFileRoute("/profile")({
 });
 
 type WeeklySession = {
+  counterpartProfileName?: string | null;
   id: string;
   scheduledAt: string;
   durationMinutes?: number;
@@ -111,6 +114,7 @@ type PendingRequest = {
 
 type TrainerSessionRow = {
   id: string;
+  roster_id: string;
   scheduled_at: string;
   duration_minutes: number;
   status: string;
@@ -478,7 +482,7 @@ function ProfilePage() {
         const { data: weekSessionRows } = await supabase
           .from("pt_sessions")
           .select(
-            "id,scheduled_at,duration_minutes,status,note,student_rosters(student_name,student_user_id)",
+            "id,roster_id,scheduled_at,duration_minutes,status,note,student_rosters(student_name,student_user_id)",
           )
           .eq("trainer_id", trainerRow.id)
           .gte("scheduled_at", trainerWeekStart.toISOString())
@@ -501,9 +505,10 @@ function ProfilePage() {
                 .filter((studentUserId): studentUserId is string => Boolean(studentUserId)),
             ),
           ];
-          const { data: studentProfiles } = studentUserIds.length
-            ? await supabase.rpc("get_my_student_avatars")
-            : { data: [] as { id: string; avatar_url: string | null }[] };
+          const [{ data: studentProfiles }, memberNames] = await Promise.all([
+            studentUserIds.length ? supabase.rpc("get_my_student_avatars") : { data: [] },
+            studentUserIds.length ? loadRosterMemberNames() : new Map(),
+          ]);
           const avatarByUserId = new Map(
             ((studentProfiles ?? []) as { id: string; avatar_url: string | null }[]).map(
               (profile) => [profile.id, profile.avatar_url],
@@ -544,7 +549,8 @@ function ProfilePage() {
               scheduledAt: startsAt.toISOString(),
               durationMinutes: session?.duration_minutes,
               status: "scheduled",
-              counterpart: selection.student_name,
+              counterpart: (session && relationOne(session.student_rosters)?.student_name) ?? selection.student_name,
+              counterpartProfileName: session ? memberNames.get(session.roster_id) : null,
               dayKey: dayKeys[slot.day_of_week],
               timeLabel: `${String(slot.hour).padStart(2, "0")}:${String(startsAt.getMinutes()).padStart(2, "0")}`,
               avatarUrl: avatarByUserId.get(selection.student_user_id) ?? null,
@@ -1644,7 +1650,9 @@ function TrainerWeeklySchedule({
                                 {session.counterpart[0]}
                               </span>
                             )}
-                            <span className="truncate">{session.counterpart}</span>
+                            <span className="truncate">
+                              <RosterMemberName name={session.counterpart} profileName={session.counterpartProfileName} />
+                            </span>
                           </span>
                         ))}
                       </div>
