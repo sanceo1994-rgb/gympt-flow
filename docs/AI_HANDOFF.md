@@ -32,7 +32,7 @@ another agent's changes just because they are uncommitted.
     show a "테스트 DB" label. Dev and prod are on the same migration version
     (2026-12-11). `C:\dev\gympt-live-test` is a worktree detached at the latest test1
     commit with a prod `.env`; the owner still has to paste the two prod keys, then
-    `npm run dev:prod-check` serves it on 8081.
+    `npm run live-site` serves it on 8081 (실서비스 확인 사이트).
   - **The live site still uses the dev database.** Remaining: test against prod,
     switch the Vercel env vars. Prod migrations go through
     `npm run db:push:prod:dry` and `npm run db:push:prod -- pickgympt-live`.

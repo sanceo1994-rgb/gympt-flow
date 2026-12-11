@@ -2,11 +2,24 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "dev",
+      "name": "test",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
-      "port": 8080,
-      "autoPort": true
+      "runtimeArgs": [
+        "run",
+        "test-site"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "live",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "C:/dev/gympt-live-test",
+        "run",
+        "live-site"
+      ],
+      "port": 8081
     }
   ]
 }

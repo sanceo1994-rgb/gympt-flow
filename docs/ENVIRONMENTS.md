@@ -6,11 +6,14 @@ Identify Supabase projects by ref; their display names may change.
 |---|---|---|
 | pickgympt.kr (Vercel **Production**) | 운영 DB (prod) | `fgmnwsaecuuwylstlkcs` |
 | Vercel **Preview** deployments | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
-| `C:\dev\gympt-flow`, localhost:8080 | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
-| `C:\dev\gympt-live-test`, localhost:8081 | 운영 DB, final check only | `fgmnwsaecuuwylstlkcs` |
+| **테스트 사이트**: `C:\dev\gympt-flow`, `npm run test-site`, localhost:8080 | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
+| **실서비스 확인 사이트**: `C:\dev\gympt-live-test`, `npm run live-site`, localhost:8081 | 운영 DB, final check only | `fgmnwsaecuuwylstlkcs` |
 
-Any page on the dev database shows a yellow "테스트 DB" label in the bottom-left
-corner (`src/components/DatabaseBadge.tsx`). The real service never shows it.
+Labels in the bottom-left corner (`src/components/DatabaseBadge.tsx`): yellow
+"테스트 DB" on any page using the dev database, red "실서비스 DB · 실제 데이터" on a
+local page using the prod database. pickgympt.kr itself shows neither once switched.
+`.env` opens with Notepad (`notepad .env`); double-clicking may launch a bank
+security program that has claimed the extension.
 
 ## Variables per environment
 
@@ -31,7 +34,7 @@ Kakao, Aligo and GA variables are the same for every environment.
    apply every new migration to dev (`npm run db:push`), then to prod
    (`npm run db:push:prod:dry`, `npm run db:push:prod -- pickgympt-live`).
 3. Fill the two prod keys in `C:\dev\gympt-live-test\.env` (the rest is set), run
-   `npm run dev:prod-check` there and test on 8081:
+   `npm run live-site` there and test on 8081:
    Kakao login, email login, trainer schedule, member booking.
 4. In Vercel > Settings > Environment Variables, set the variables above:
    Production = prod, Preview and Development = dev. Redeploy production.

@@ -42,9 +42,13 @@ tools mid-task never causes lost work, confusion, or database drift.
 
 ## Local ports
 
-- `npm run dev` always uses 8080 (dev database). 8081 is reserved for the check
-  against the prod database in `C:\dev\gympt-live-test`. Both are registered as
-  login redirect URLs, so do not change them or let Vite pick another port.
+- Two named sites (see `docs/ENVIRONMENTS.md`):
+  - **테스트 사이트**: `npm run test-site` (or `npm run dev`) in `C:\dev\gympt-flow`,
+    localhost:8080, dev database. Build and test everything here.
+  - **실서비스 확인 사이트**: `npm run live-site` in `C:\dev\gympt-live-test`,
+    localhost:8081, prod database (real data). Final check only.
+- Both ports are registered as login redirect URLs, so do not change them or let
+  Vite pick another port.
 
 ## 4. Handoff between AI tools
 
