@@ -23,6 +23,7 @@ import {
   Building2,
   CalendarRange,
   Banknote,
+  CreditCard,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -39,6 +40,7 @@ import {
 } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { SubscriptionsTab } from "@/components/admin/SubscriptionsTab";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ title: "관리자 — 픽짐피티" }] }),
@@ -57,6 +59,7 @@ const TABS = [
   { key: "metrics", label: "지표", icon: BarChart3 },
   { key: "gyms", label: "헬스장", icon: Dumbbell },
   { key: "trainers", label: "트레이너", icon: Trophy },
+  { key: "subscriptions", label: "구독", icon: CreditCard },
   { key: "ads", label: "광고", icon: Megaphone },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -140,6 +143,7 @@ function AdminPage() {
         {tab === "metrics" && <MetricsSection />}
         {tab === "gyms" && <GymsTab />}
         {tab === "trainers" && <TrainersTab />}
+        {tab === "subscriptions" && <SubscriptionsTab />}
         {tab === "ads" && <AdsSection />}
       </main>
     </div>

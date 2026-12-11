@@ -183,6 +183,8 @@ another agent's changes just because they are uncommitted.
 ## Current database state
 
 - Linked Supabase project: `symnrjcgtltcgizwbaax`
+- 2026-12-12: `20261211170401_admin_trainer_subscriptions.sql` (/admin → 구독 tab) is
+  applied to **dev only**; apply it to prod together with the one below before merging.
 - 2026-12-11: `20261211041609_email_login_method.sql` is applied to **dev only**.
   Apply it to prod (`npm run db:push:prod:dry`, then
   `npm run db:push:prod -- pickgympt-live`) before `test1` is merged into `main`.
