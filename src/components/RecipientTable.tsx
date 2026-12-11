@@ -10,6 +10,9 @@ export type Recipient = {
   remaining: number;
   joinedAt: string;
   joinedAtMs: number;
+  avatarUrl?: string | null;
+  /** Trainer-only note, shown small under the name to tell same-name members apart. */
+  note?: string;
 };
 
 type SortKey = "name" | "type" | "lastPT" | "remaining" | "joined";
@@ -144,7 +147,25 @@ export function RecipientTable({
                     </button>
                   )}
                 </td>
-                <td className="px-2.5 font-bold">{s.name}</td>
+                <td className="px-2.5 py-1.5 font-bold">
+                  <div className="flex items-center gap-2">
+                    {s.avatarUrl ? (
+                      <img src={s.avatarUrl} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-muted text-[10px] font-black">
+                        {s.name[0]}
+                      </span>
+                    )}
+                    <div className="min-w-0 leading-tight">
+                      <p>{s.name}</p>
+                      {s.note && (
+                        <p className="max-w-[160px] truncate text-[10.5px] font-semibold text-ink-soft" title={s.note}>
+                          {s.note}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </td>
                 <td className="px-2.5 text-center">
                   <span
                     className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-black ${

@@ -87,8 +87,15 @@ another agent's changes just because they are uncommitted.
   time is confirmed, locks the week row like `confirm_weekly_schedule`). RLS no
   longer lets members delete a confirmed row. Until the migration is applied the
   booking page falls back to the old delete-and-insert.
-- `/schedule` links responses to members by account, not by name, and numbers
-  duplicate names ("김하린(2)"). `student_name` sent to the server is the roster name.
+- `/schedule` links responses to members by account, not by name. Duplicate names
+  look identical (owner's decision): a zero-width `SAME_NAME_MARK` keeps them apart
+  internally, and the trainer tells them apart by photo and trainer-only note.
+  `student_name` sent to the server is always the roster name.
+- **Trainer-only member notes** (`20261211014914`, not applied): table `member_notes`,
+  readable only by the trainer. `student_rosters.memo` is readable by the member, so
+  the migration moves its free text there and leaves only the `[PT]`/`[OT]` tag.
+  `/students` edits notes; `/schedule` shows them under names. Before the migration
+  the app falls back to the old memo (`src/lib/member-notes.ts`).
 - Still open from the launch review: no messages are actually sent (buttons say
   Kakao), no copy-link button for requests, unplaced members are not told, one
   session per member per week (confirming deletes the member's other sessions that

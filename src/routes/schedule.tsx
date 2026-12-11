@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { loadMemberNotes } from "@/lib/member-notes";
 import { AppShell } from "@/components/AppShell";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -281,8 +282,10 @@ type Student = {
   isOt: boolean;
   studentUserId?: string | null;
   rosterId?: string;
-  /** 명단에 적힌 이름. `name`은 동명이인을 구분하려고 번호가 붙을 수 있다. */
+  /** 명단에 적힌 이름. `name`은 동명이인이면 보이지 않는 구분 문자가 붙는다. */
   rosterName?: string;
+  /** 트레이너만 보는 메모. 동명이인을 사진과 함께 구분하는 데 쓴다. */
+  note?: string;
 };
 
 const AI_RESULT_INIT = [
@@ -475,6 +478,28 @@ type Assignment = TimedSession & { name: string; method: "auto" | "manual" };
 
 function slotKeyOf(assignment: TimedSession) {
   return `${assignment.day}-${Math.floor(assignment.start / 60)}`;
+}
+
+/** Zero-width mark that keeps members with the same name apart in this screen. */
+const SAME_NAME_MARK = "\u2063";
+
+function MemberAvatar({ student, size = "h-9 w-9" }: { student: Student; size?: string }) {
+  return student.avatarUrl ? (
+    <img src={student.avatarUrl} alt="" className={`${size} shrink-0 rounded-full object-cover ring-1 ring-border`} />
+  ) : (
+    <div className={`${size} rounded-full bg-surface-muted grid place-items-center font-black text-[12px] text-ink shrink-0`}>
+      {student.name[0]}
+    </div>
+  );
+}
+
+function MemberNote({ note }: { note?: string }) {
+  if (!note) return null;
+  return (
+    <p className="mt-0.5 max-w-[180px] truncate text-[10.5px] font-semibold text-ink-soft" title={`메모 (나만 보기): ${note}`}>
+      {note}
+    </p>
+  );
 }
 
 /** A confirmed time the trainer chose is not a time the member picked. */
@@ -724,15 +749,20 @@ function Schedule() {
       // currently-viewed week).
       const now = Date.now();
       const rosterById = new Map((rosters ?? []).map((roster) => [roster.id, roster]));
-      // 화면은 학생을 이름으로 구분하므로, 같은 이름이 있으면 등록 순서대로 "(2)"를 붙인다.
+      // 이 화면은 학생을 이름 문자열로 구분한다. 같은 이름이 있으면 보이지 않는 구분 문자를
+      // 붙여 서로 다른 학생으로 다루고, 화면에서는 사진과 트레이너 메모로 구분하게 한다.
       // 응답은 이름이 아니라 회원 계정으로 연결해서, 명단 이름을 고쳐도 끊기지 않는다.
       const displayNameByRosterId = new Map<string, string>();
       const nameCount = new Map<string, number>();
       for (const roster of activeRosters) {
         const n = (nameCount.get(roster.student_name) ?? 0) + 1;
         nameCount.set(roster.student_name, n);
-        displayNameByRosterId.set(roster.id, n === 1 ? roster.student_name : `${roster.student_name}(${n})`);
+        displayNameByRosterId.set(roster.id, roster.student_name + SAME_NAME_MARK.repeat(n - 1));
       }
+      const memberNotes = await loadMemberNotes(trainer.id);
+      if (cancelled) return;
+      const noteOf = (roster: { id: string; memo: string | null }) =>
+        memberNotes?.get(roster.id) ?? (roster.memo ?? "").replace(/^\s*\[(OT|PT)\]\s*/i, "").trim();
       const nameOf = (roster: { id: string; student_name: string }) =>
         displayNameByRosterId.get(roster.id) ?? roster.student_name;
       const rosterByUserId = new Map<string, (typeof activeRosters)[number]>();
@@ -884,6 +914,7 @@ function Schedule() {
           activeRosters.map((roster) => ({
             name: nameOf(roster),
             rosterName: roster.student_name,
+            note: noteOf(roster),
             avatarUrl: roster.student_user_id
               ? (avatarByUserId.get(roster.student_user_id) ?? null)
               : null,
@@ -1025,6 +1056,7 @@ function Schedule() {
         return {
           name: nameOf(roster),
           rosterName: roster.student_name,
+          note: noteOf(roster),
           avatarUrl: roster.student_user_id
             ? (avatarByUserId.get(roster.student_user_id) ?? null)
             : null,
@@ -2537,14 +2569,13 @@ function Schedule() {
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="h-9 w-9 rounded-full bg-surface-muted grid place-items-center font-black text-[12px] text-ink shrink-0">
-                        {s.name[0]}
-                      </div>
+                      <MemberAvatar student={s} />
                       <div className="min-w-0 leading-tight">
                         <p className="font-bold text-ink text-[13px]">
                           {s.name}
                           {s.isOt && <OtChip />}
                         </p>
+                        <MemberNote note={s.note} />
                         <p className="text-[10.5px] text-muted-foreground/70 font-bold mt-0.5 tabular-nums">
                           {s.joinedAt}
                         </p>
@@ -2665,9 +2696,12 @@ function Schedule() {
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-bold text-ink text-[13.5px] truncate">
+                    <p className="font-bold text-ink text-[13.5px] truncate" title={s.note || undefined}>
                       {s.name}
                       {s.isOt && <OtChip />}
+                      {s.note && (
+                        <span className="ml-1.5 text-[10.5px] font-semibold text-ink-soft">{s.note}</span>
+                      )}
                     </p>
                     <StatusBadge s={s.status} />
                   </div>
@@ -2871,9 +2905,22 @@ function Schedule() {
                       >
                         <button
                           onClick={() => setActiveName(a.name)}
-                          className="px-2.5 h-7 inline-flex items-center"
+                          title={studentByName.get(a.name)?.note || undefined}
+                          className="pl-1 pr-2.5 h-7 inline-flex items-center gap-1"
                         >
+                          {studentByName.get(a.name)?.avatarUrl && (
+                            <img
+                              src={studentByName.get(a.name)!.avatarUrl!}
+                              alt=""
+                              className="h-5 w-5 rounded-full object-cover"
+                            />
+                          )}
                           {a.name}
+                          {studentByName.get(a.name)?.note && (
+                            <span className="max-w-[90px] truncate text-[10px] font-semibold opacity-70">
+                              {studentByName.get(a.name)!.note}
+                            </span>
+                          )}
                         </button>
                         {confirmedStudentNames.has(a.name) && (
                           <button
@@ -3491,11 +3538,10 @@ function Schedule() {
                       className="flex items-center gap-2.5 px-3 py-2.5 cursor-not-allowed"
                     >
                       <span className="h-5 w-5 rounded-md border-2 border-border bg-surface-muted shrink-0" />
-                      <div className="h-8 w-8 rounded-full bg-surface-muted grid place-items-center font-black text-[12px] text-ink shrink-0">
-                        {s.name[0]}
-                      </div>
+                      <MemberAvatar student={s} size="h-8 w-8" />
                       <div className="flex-1 min-w-0 leading-tight">
                         <p className="text-[13px] font-bold text-ink">{s.name}</p>
+                        <MemberNote note={s.note} />
                         <p className="text-[11px] text-ink-soft">
                           {isManual
                             ? "수동 확정 · 이미 개별 안내됨"

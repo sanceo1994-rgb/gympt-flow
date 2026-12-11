@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { loadMemberNotes, saveMemberNotes } from "@/lib/member-notes";
 import { AppShell } from "@/components/AppShell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -122,6 +123,8 @@ function StudentsPage() {
   const [trainerId, setTrainerId] = useState<string | null>(null);
   const [subscriptionPlanId, setSubscriptionPlanId] = useState<PlanId>("free");
   const [students, setStudents] = useState<Student[]>([]);
+  // 트레이너만 보는 메모 테이블이 DB에 있으면 true. 없으면 예전처럼 명단 memo에 저장한다.
+  const [notesReady, setNotesReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -178,7 +181,14 @@ function StudentsPage() {
       );
       setStudents([]);
     } else {
-      setStudents(((data ?? []) as unknown as Record<string, unknown>[]).map(normalizeRosterRow));
+      const notes = await loadMemberNotes(trainer.id);
+      setNotesReady(notes !== null);
+      setStudents(
+        ((data ?? []) as unknown as Record<string, unknown>[]).map((row) => {
+          const student = normalizeRosterRow(row);
+          return { ...student, memo: notes?.get(student.id) ?? student.memo };
+        }),
+      );
     }
 
     setLoading(false);
@@ -297,12 +307,13 @@ function StudentsPage() {
       student_phone: formatPhoneNumber(r.phone),
       remaining_sessions: Number(r.remaining) || 0,
       total_sessions: Number(r.total) || 0,
-      memo: memoWithMemberType(r.memberType, r.memo),
+      memo: memoWithMemberType(r.memberType, notesReady ? "" : r.memo),
     }));
 
-    const { error: insertError } = await supabase
+    const { data: inserted, error: insertError } = await supabase
       .from("student_rosters" as never)
-      .insert(payload as never);
+      .insert(payload as never)
+      .select("id");
     if (insertError) {
       if (insertError.message.includes("active student limit exceeded")) {
         setLimitDialogOpen(true);
@@ -310,6 +321,16 @@ function StudentsPage() {
       }
       setError("학생 명단 저장에 실패했습니다.");
       return;
+    }
+
+    if (notesReady) {
+      const ids = ((inserted ?? []) as unknown as { id: string }[]).map((row) => row.id);
+      const notes = validRows
+        .map((row, index) => ({ rosterId: ids[index], note: row.memo }))
+        .filter((item) => item.rosterId && item.note.trim());
+      if (notes.length && !(await saveMemberNotes(trainerId, notes))) {
+        setError("학생은 등록했지만 메모를 저장하지 못했습니다.");
+      }
     }
 
     trackEvent("Students Added", { student_count: validCount });
@@ -388,7 +409,7 @@ function StudentsPage() {
       student_phone: formatPhoneNumber(editDraft.phone),
       remaining_sessions: Number(editDraft.remaining) || 0,
       total_sessions: Number(editDraft.total) || 0,
-      memo: memoWithMemberType(editDraft.memberType, editDraft.memo),
+      memo: memoWithMemberType(editDraft.memberType, notesReady ? "" : editDraft.memo),
     };
     const { error: updateError } = await supabase
       .from("student_rosters" as never)
@@ -396,6 +417,14 @@ function StudentsPage() {
       .eq("id", editingStudent.id);
     if (updateError) {
       setError("학생 정보 수정에 실패했습니다.");
+      return;
+    }
+    if (
+      notesReady &&
+      trainerId &&
+      !(await saveMemberNotes(trainerId, [{ rosterId: editingStudent.id, note: editDraft.memo }]))
+    ) {
+      setError("메모 저장에 실패했습니다.");
       return;
     }
     setStudents((prev) =>
@@ -408,7 +437,7 @@ function StudentsPage() {
               phone: patch.student_phone,
               remaining: patch.remaining_sessions,
               total: patch.total_sessions,
-              memo: stripMemberTypeTag(patch.memo),
+              memo: editDraft.memo.trim(),
               status: deriveStatus(
                 patch.remaining_sessions,
                 patch.total_sessions,
@@ -484,7 +513,7 @@ function StudentsPage() {
                 onSort={onSort}
               />
               <Th label="상태" k="status" sortKey={sortKey} sortDir={sortDir} onSort={onSort} />
-              <th className="px-4 py-3 text-center">메모</th>
+              <th className="px-4 py-3 text-center" title="회원에게는 보이지 않아요">메모 (나만 보기)</th>
               <th className="px-7 py-3 text-center">관리</th>
             </tr>
           </thead>
@@ -634,7 +663,7 @@ function StudentsPage() {
               <div className="border-r border-border px-2 py-2">유형</div>
               <div className="border-r border-border px-2 py-2">잔여</div>
               <div className="border-r border-border px-2 py-2">총</div>
-              <div className="border-r border-border px-2 py-2">메모</div>
+              <div className="border-r border-border px-2 py-2" title="회원에게는 보이지 않아요">메모 (나만 보기)</div>
               <div className="border-r border-border px-2 py-2">상태</div>
               <div className="px-2 py-2" />
             </div>
@@ -804,11 +833,14 @@ function StudentsPage() {
                 />
               </Field>
             </div>
-            <Field label="메모">
+            <Field label="메모 · 나만 보기">
               <Cell
                 value={editDraft.memo}
-                onChange={(v) => setEditDraft((draft) => ({ ...draft, memo: v }))}
+                onChange={(v) => setEditDraft((draft) => ({ ...draft, memo: v.slice(0, 200) }))}
               />
+              <p className="mt-1.5 text-[11px] text-ink-soft">
+                회원에게는 보이지 않아요. 이름이 같은 회원을 구분할 때 일정 화면에 함께 표시돼요.
+              </p>
             </Field>
           </div>
           <div className="mt-8 sticky bottom-0 -mx-6 px-6 py-4 bg-white border-t border-border">
