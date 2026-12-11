@@ -25,6 +25,14 @@ import { Route as AccountDeleteRouteImport } from './routes/account.delete'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as DemoStudentRouteImport } from './routes/demo.student'
 import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
+import { Route as MarketingIndexRouteImport } from './routes/marketing.index'
+import { Route as MarketingVersionRouteImport } from './routes/marketing.$version'
+import { Route as PrivacyIndexRouteImport } from './routes/privacy.index'
+import { Route as PrivacyVersionRouteImport } from './routes/privacy.$version'
+import { Route as RefundIndexRouteImport } from './routes/refund.index'
+import { Route as RefundVersionRouteImport } from './routes/refund.$version'
+import { Route as TermsIndexRouteImport } from './routes/terms.index'
+import { Route as TermsVersionRouteImport } from './routes/terms.$version'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +114,46 @@ const DemoTrainerRoute = DemoTrainerRouteImport.update({
   path: '/demo/trainer',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MarketingIndexRoute = MarketingIndexRouteImport.update({
+  id: '/marketing/',
+  path: '/marketing/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingVersionRoute = MarketingVersionRouteImport.update({
+  id: '/marketing/$version',
+  path: '/marketing/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyIndexRoute = PrivacyIndexRouteImport.update({
+  id: '/privacy/',
+  path: '/privacy/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyVersionRoute = PrivacyVersionRouteImport.update({
+  id: '/privacy/$version',
+  path: '/privacy/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundIndexRoute = RefundIndexRouteImport.update({
+  id: '/refund/',
+  path: '/refund/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundVersionRoute = RefundVersionRouteImport.update({
+  id: '/refund/$version',
+  path: '/refund/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsIndexRoute = TermsIndexRouteImport.update({
+  id: '/terms/',
+  path: '/terms/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsVersionRoute = TermsVersionRouteImport.update({
+  id: '/terms/$version',
+  path: '/terms/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -124,6 +172,14 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing/': typeof MarketingIndexRoute
+  '/privacy/': typeof PrivacyIndexRoute
+  '/refund/': typeof RefundIndexRoute
+  '/terms/': typeof TermsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -142,6 +198,14 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing': typeof MarketingIndexRoute
+  '/privacy': typeof PrivacyIndexRoute
+  '/refund': typeof RefundIndexRoute
+  '/terms': typeof TermsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -161,6 +225,14 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/marketing/$version': typeof MarketingVersionRoute
+  '/privacy/$version': typeof PrivacyVersionRoute
+  '/refund/$version': typeof RefundVersionRoute
+  '/terms/$version': typeof TermsVersionRoute
+  '/marketing/': typeof MarketingIndexRoute
+  '/privacy/': typeof PrivacyIndexRoute
+  '/refund/': typeof RefundIndexRoute
+  '/terms/': typeof TermsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -181,6 +253,14 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing/'
+    | '/privacy/'
+    | '/refund/'
+    | '/terms/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -199,6 +279,14 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing'
+    | '/privacy'
+    | '/refund'
+    | '/terms'
   id:
     | '__root__'
     | '/'
@@ -217,6 +305,14 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/marketing/$version'
+    | '/privacy/$version'
+    | '/refund/$version'
+    | '/terms/$version'
+    | '/marketing/'
+    | '/privacy/'
+    | '/refund/'
+    | '/terms/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -236,6 +332,14 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   DemoStudentRoute: typeof DemoStudentRoute
   DemoTrainerRoute: typeof DemoTrainerRoute
+  MarketingVersionRoute: typeof MarketingVersionRoute
+  PrivacyVersionRoute: typeof PrivacyVersionRoute
+  RefundVersionRoute: typeof RefundVersionRoute
+  TermsVersionRoute: typeof TermsVersionRoute
+  MarketingIndexRoute: typeof MarketingIndexRoute
+  PrivacyIndexRoute: typeof PrivacyIndexRoute
+  RefundIndexRoute: typeof RefundIndexRoute
+  TermsIndexRoute: typeof TermsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -352,6 +456,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DemoTrainerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/marketing/': {
+      id: '/marketing/'
+      path: '/marketing'
+      fullPath: '/marketing/'
+      preLoaderRoute: typeof MarketingIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing/$version': {
+      id: '/marketing/$version'
+      path: '/marketing/$version'
+      fullPath: '/marketing/$version'
+      preLoaderRoute: typeof MarketingVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/': {
+      id: '/privacy/'
+      path: '/privacy'
+      fullPath: '/privacy/'
+      preLoaderRoute: typeof PrivacyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/$version': {
+      id: '/privacy/$version'
+      path: '/privacy/$version'
+      fullPath: '/privacy/$version'
+      preLoaderRoute: typeof PrivacyVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund/': {
+      id: '/refund/'
+      path: '/refund'
+      fullPath: '/refund/'
+      preLoaderRoute: typeof RefundIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund/$version': {
+      id: '/refund/$version'
+      path: '/refund/$version'
+      fullPath: '/refund/$version'
+      preLoaderRoute: typeof RefundVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/': {
+      id: '/terms/'
+      path: '/terms'
+      fullPath: '/terms/'
+      preLoaderRoute: typeof TermsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/$version': {
+      id: '/terms/$version'
+      path: '/terms/$version'
+      fullPath: '/terms/$version'
+      preLoaderRoute: typeof TermsVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -372,6 +532,14 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   DemoStudentRoute: DemoStudentRoute,
   DemoTrainerRoute: DemoTrainerRoute,
+  MarketingVersionRoute: MarketingVersionRoute,
+  PrivacyVersionRoute: PrivacyVersionRoute,
+  RefundVersionRoute: RefundVersionRoute,
+  TermsVersionRoute: TermsVersionRoute,
+  MarketingIndexRoute: MarketingIndexRoute,
+  PrivacyIndexRoute: PrivacyIndexRoute,
+  RefundIndexRoute: RefundIndexRoute,
+  TermsIndexRoute: TermsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
