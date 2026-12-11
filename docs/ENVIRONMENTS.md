@@ -25,11 +25,13 @@ Kakao, Aligo and GA variables are the same for every environment.
 
 ## Switching the live site to prod (not done yet, as of 2026-12-11)
 
-1. Decide what happens to accounts and data that real people created on the live
-   site while it used the dev database (they do not exist in prod).
-2. Apply every pending migration to dev (`npm run db:push`), then to prod
+1. Owner confirmed 2026-12-11: the dev database holds test accounts only, so nothing
+   is copied to prod.
+2. Done 2026-12-11: dev and prod are on the same migration version. Keep it so:
+   apply every new migration to dev (`npm run db:push`), then to prod
    (`npm run db:push:prod:dry`, `npm run db:push:prod -- pickgympt-live`).
-3. Put the prod values in `C:\dev\gympt-live-test\.env` and test on 8081:
+3. Fill the two prod keys in `C:\dev\gympt-live-test\.env` (the rest is set), run
+   `npm run dev:prod-check` there and test on 8081:
    Kakao login, email login, trainer schedule, member booking.
 4. In Vercel > Settings > Environment Variables, set the variables above:
    Production = prod, Preview and Development = dev. Redeploy production.

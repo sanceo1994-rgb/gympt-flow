@@ -29,8 +29,10 @@ another agent's changes just because they are uncommitted.
   - Auth URLs, the Kakao provider and the admin account are set on prod (2026-12-09).
     A full Kakao login against prod has not been tried yet.
   - Target layout and switch steps: `docs/ENVIRONMENTS.md`. Pages on the dev database
-    show a "테스트 DB" label. `C:\dev\gympt-live-test` has no `.env` yet, so 8081
-    cannot reach prod until the owner adds prod keys there.
+    show a "테스트 DB" label. Dev and prod are on the same migration version
+    (2026-12-11). `C:\dev\gympt-live-test` is a worktree detached at the latest test1
+    commit with a prod `.env`; the owner still has to paste the two prod keys, then
+    `npm run dev:prod-check` serves it on 8081.
   - **The live site still uses the dev database.** Remaining: test against prod,
     switch the Vercel env vars. Prod migrations go through
     `npm run db:push:prod:dry` and `npm run db:push:prod -- pickgympt-live`.
