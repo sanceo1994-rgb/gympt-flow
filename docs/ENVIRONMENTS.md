@@ -4,8 +4,8 @@ Identify Supabase projects by ref; their display names may change.
 
 | Where | Database | Ref |
 |---|---|---|
-| pickgympt.kr (Vercel **Production**) | 운영 DB (prod) | `fgmnwsaecuuwylstlkcs` |
-| Vercel **Preview** deployments | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
+| www.pickgympt.kr (Vercel project `pickgympt`) | 운영 DB (prod) | `fgmnwsaecuuwylstlkcs` |
+| gympt-flow.vercel.app (Vercel project `pickgympt_dev`, online test site) | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
 | **테스트 사이트**: `C:\dev\gympt-flow`, `npm run test-site`, localhost:8080 | 개발 DB (dev/test) | `symnrjcgtltcgizwbaax` |
 | **실서비스 확인 사이트**: `C:\dev\gympt-live-test`, `npm run live-site`, localhost:8081 | 운영 DB, final check only | `fgmnwsaecuuwylstlkcs` |
 
@@ -36,6 +36,7 @@ Kakao, Aligo and GA variables are the same for every environment.
 3. Fill the two prod keys in `C:\dev\gympt-live-test\.env` (the rest is set), run
    `npm run live-site` there and test on 8081:
    Kakao login, email login, trainer schedule, member booking.
-4. In Vercel > Settings > Environment Variables, set the variables above:
-   Production = prod, Preview and Development = dev. Redeploy production.
+4. There are two Vercel projects, so no per-environment split is needed: in project
+   `pickgympt` replace the six Supabase variables with the prod values and redeploy.
+   Leave `pickgympt_dev` on the dev values.
 5. Open pickgympt.kr: no "테스트 DB" label, and a Kakao login works.
