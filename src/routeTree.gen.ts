@@ -9,103 +9,39 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as Test1RouteImport } from './routes/test1'
-import { Route as TestRouteImport } from './routes/test'
-import { Route as TeamRouteImport } from './routes/team'
-import { Route as StudentsRouteImport } from './routes/students'
-import { Route as SignupEmailRouteImport } from './routes/signup-email'
-import { Route as ScheduleRouteImport } from './routes/schedule'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as PtHistoryRouteImport } from './routes/pt-history'
-import { Route as ProfileRouteImport } from './routes/profile'
-import { Route as PricingRouteImport } from './routes/pricing'
-import { Route as PartnershipRouteImport } from './routes/partnership'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as CheckoutRouteImport } from './routes/checkout'
-import { Route as BookingRouteImport } from './routes/booking'
-import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as TermsIndexRouteImport } from './routes/terms.index'
-import { Route as RefundIndexRouteImport } from './routes/refund.index'
-import { Route as PrivacyIndexRouteImport } from './routes/privacy.index'
-import { Route as MarketingIndexRouteImport } from './routes/marketing.index'
-import { Route as TermsVersionRouteImport } from './routes/terms.$version'
-import { Route as RefundVersionRouteImport } from './routes/refund.$version'
-import { Route as PrivacyVersionRouteImport } from './routes/privacy.$version'
-import { Route as MarketingVersionRouteImport } from './routes/marketing.$version'
-import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
-import { Route as DemoStudentRouteImport } from './routes/demo.student'
-import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as BookingRouteImport } from './routes/booking'
+import { Route as CheckoutRouteImport } from './routes/checkout'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as PartnershipRouteImport } from './routes/partnership'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as PtHistoryRouteImport } from './routes/pt-history'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as ScheduleRouteImport } from './routes/schedule'
+import { Route as SignupEmailRouteImport } from './routes/signup-email'
+import { Route as StudentsRouteImport } from './routes/students'
+import { Route as TeamRouteImport } from './routes/team'
+import { Route as TestRouteImport } from './routes/test'
+import { Route as Test1RouteImport } from './routes/test1'
+import { Route as Test2RouteImport } from './routes/test2'
 import { Route as AccountDeleteRouteImport } from './routes/account.delete'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as DemoStudentRouteImport } from './routes/demo.student'
+import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
+import { Route as MarketingIndexRouteImport } from './routes/marketing.index'
+import { Route as MarketingVersionRouteImport } from './routes/marketing.$version'
+import { Route as PrivacyIndexRouteImport } from './routes/privacy.index'
+import { Route as PrivacyVersionRouteImport } from './routes/privacy.$version'
+import { Route as RefundIndexRouteImport } from './routes/refund.index'
+import { Route as RefundVersionRouteImport } from './routes/refund.$version'
+import { Route as TermsIndexRouteImport } from './routes/terms.index'
+import { Route as TermsVersionRouteImport } from './routes/terms.$version'
 
-const Test1Route = Test1RouteImport.update({
-  id: '/test1',
-  path: '/test1',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestRoute = TestRouteImport.update({
-  id: '/test',
-  path: '/test',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TeamRoute = TeamRouteImport.update({
-  id: '/team',
-  path: '/team',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StudentsRoute = StudentsRouteImport.update({
-  id: '/students',
-  path: '/students',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignupEmailRoute = SignupEmailRouteImport.update({
-  id: '/signup-email',
-  path: '/signup-email',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ScheduleRoute = ScheduleRouteImport.update({
-  id: '/schedule',
-  path: '/schedule',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PtHistoryRoute = PtHistoryRouteImport.update({
-  id: '/pt-history',
-  path: '/pt-history',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProfileRoute = ProfileRouteImport.update({
-  id: '/profile',
-  path: '/profile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PricingRoute = PricingRouteImport.update({
-  id: '/pricing',
-  path: '/pricing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PartnershipRoute = PartnershipRouteImport.update({
-  id: '/partnership',
-  path: '/partnership',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CheckoutRoute = CheckoutRouteImport.update({
-  id: '/checkout',
-  path: '/checkout',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const BookingRoute = BookingRouteImport.update({
-  id: '/booking',
-  path: '/booking',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -113,59 +49,84 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const BookingRoute = BookingRouteImport.update({
+  id: '/booking',
+  path: '/booking',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TermsIndexRoute = TermsIndexRouteImport.update({
-  id: '/terms/',
-  path: '/terms/',
+const CheckoutRoute = CheckoutRouteImport.update({
+  id: '/checkout',
+  path: '/checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RefundIndexRoute = RefundIndexRouteImport.update({
-  id: '/refund/',
-  path: '/refund/',
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PrivacyIndexRoute = PrivacyIndexRouteImport.update({
-  id: '/privacy/',
-  path: '/privacy/',
+const PartnershipRoute = PartnershipRouteImport.update({
+  id: '/partnership',
+  path: '/partnership',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MarketingIndexRoute = MarketingIndexRouteImport.update({
-  id: '/marketing/',
-  path: '/marketing/',
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TermsVersionRoute = TermsVersionRouteImport.update({
-  id: '/terms/$version',
-  path: '/terms/$version',
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RefundVersionRoute = RefundVersionRouteImport.update({
-  id: '/refund/$version',
-  path: '/refund/$version',
+const PtHistoryRoute = PtHistoryRouteImport.update({
+  id: '/pt-history',
+  path: '/pt-history',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PrivacyVersionRoute = PrivacyVersionRouteImport.update({
-  id: '/privacy/$version',
-  path: '/privacy/$version',
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MarketingVersionRoute = MarketingVersionRouteImport.update({
-  id: '/marketing/$version',
-  path: '/marketing/$version',
+const ScheduleRoute = ScheduleRouteImport.update({
+  id: '/schedule',
+  path: '/schedule',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DemoTrainerRoute = DemoTrainerRouteImport.update({
-  id: '/demo/trainer',
-  path: '/demo/trainer',
+const SignupEmailRoute = SignupEmailRouteImport.update({
+  id: '/signup-email',
+  path: '/signup-email',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DemoStudentRoute = DemoStudentRouteImport.update({
-  id: '/demo/student',
-  path: '/demo/student',
+const StudentsRoute = StudentsRouteImport.update({
+  id: '/students',
+  path: '/students',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TeamRoute = TeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestRoute = TestRouteImport.update({
+  id: '/test',
+  path: '/test',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const Test1Route = Test1RouteImport.update({
+  id: '/test1',
+  path: '/test1',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const Test2Route = Test2RouteImport.update({
+  id: '/test2',
+  path: '/test2',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountDeleteRoute = AccountDeleteRouteImport.update({
+  id: '/account/delete',
+  path: '/account/delete',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
@@ -173,9 +134,54 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AccountDeleteRoute = AccountDeleteRouteImport.update({
-  id: '/account/delete',
-  path: '/account/delete',
+const DemoStudentRoute = DemoStudentRouteImport.update({
+  id: '/demo/student',
+  path: '/demo/student',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DemoTrainerRoute = DemoTrainerRouteImport.update({
+  id: '/demo/trainer',
+  path: '/demo/trainer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingIndexRoute = MarketingIndexRouteImport.update({
+  id: '/marketing/',
+  path: '/marketing/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingVersionRoute = MarketingVersionRouteImport.update({
+  id: '/marketing/$version',
+  path: '/marketing/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyIndexRoute = PrivacyIndexRouteImport.update({
+  id: '/privacy/',
+  path: '/privacy/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyVersionRoute = PrivacyVersionRouteImport.update({
+  id: '/privacy/$version',
+  path: '/privacy/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundIndexRoute = RefundIndexRouteImport.update({
+  id: '/refund/',
+  path: '/refund/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundVersionRoute = RefundVersionRouteImport.update({
+  id: '/refund/$version',
+  path: '/refund/$version',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsIndexRoute = TermsIndexRouteImport.update({
+  id: '/terms/',
+  path: '/terms/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsVersionRoute = TermsVersionRouteImport.update({
+  id: '/terms/$version',
+  path: '/terms/$version',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/team': typeof TeamRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
+  '/test2': typeof Test2Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
@@ -226,6 +233,7 @@ export interface FileRoutesByTo {
   '/team': typeof TeamRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
+  '/test2': typeof Test2Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
@@ -257,6 +265,7 @@ export interface FileRoutesById {
   '/team': typeof TeamRoute
   '/test': typeof TestRoute
   '/test1': typeof Test1Route
+  '/test2': typeof Test2Route
   '/account/delete': typeof AccountDeleteRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
@@ -289,6 +298,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/test'
     | '/test1'
+    | '/test2'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
@@ -319,6 +329,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/test'
     | '/test1'
+    | '/test2'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
@@ -349,6 +360,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/test'
     | '/test1'
+    | '/test2'
     | '/account/delete'
     | '/auth/callback'
     | '/demo/student'
@@ -380,6 +392,7 @@ export interface RootRouteChildren {
   TeamRoute: typeof TeamRoute
   TestRoute: typeof TestRoute
   Test1Route: typeof Test1Route
+  Test2Route: typeof Test2Route
   AccountDeleteRoute: typeof AccountDeleteRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   DemoStudentRoute: typeof DemoStudentRoute
@@ -396,102 +409,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/test1': {
-      id: '/test1'
-      path: '/test1'
-      fullPath: '/test1'
-      preLoaderRoute: typeof Test1RouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test': {
-      id: '/test'
-      path: '/test'
-      fullPath: '/test'
-      preLoaderRoute: typeof TestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/team': {
-      id: '/team'
-      path: '/team'
-      fullPath: '/team'
-      preLoaderRoute: typeof TeamRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/students': {
-      id: '/students'
-      path: '/students'
-      fullPath: '/students'
-      preLoaderRoute: typeof StudentsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signup-email': {
-      id: '/signup-email'
-      path: '/signup-email'
-      fullPath: '/signup-email'
-      preLoaderRoute: typeof SignupEmailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/schedule': {
-      id: '/schedule'
-      path: '/schedule'
-      fullPath: '/schedule'
-      preLoaderRoute: typeof ScheduleRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pt-history': {
-      id: '/pt-history'
-      path: '/pt-history'
-      fullPath: '/pt-history'
-      preLoaderRoute: typeof PtHistoryRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/profile': {
-      id: '/profile'
-      path: '/profile'
-      fullPath: '/profile'
-      preLoaderRoute: typeof ProfileRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pricing': {
-      id: '/pricing'
-      path: '/pricing'
-      fullPath: '/pricing'
-      preLoaderRoute: typeof PricingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/partnership': {
-      id: '/partnership'
-      path: '/partnership'
-      fullPath: '/partnership'
-      preLoaderRoute: typeof PartnershipRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/checkout': {
-      id: '/checkout'
-      path: '/checkout'
-      fullPath: '/checkout'
-      preLoaderRoute: typeof CheckoutRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/booking': {
-      id: '/booking'
-      path: '/booking'
-      fullPath: '/booking'
-      preLoaderRoute: typeof BookingRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -501,81 +423,116 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/booking': {
+      id: '/booking'
+      path: '/booking'
+      fullPath: '/booking'
+      preLoaderRoute: typeof BookingRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/terms/': {
-      id: '/terms/'
-      path: '/terms'
-      fullPath: '/terms/'
-      preLoaderRoute: typeof TermsIndexRouteImport
+    '/checkout': {
+      id: '/checkout'
+      path: '/checkout'
+      fullPath: '/checkout'
+      preLoaderRoute: typeof CheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/refund/': {
-      id: '/refund/'
-      path: '/refund'
-      fullPath: '/refund/'
-      preLoaderRoute: typeof RefundIndexRouteImport
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/privacy/': {
-      id: '/privacy/'
-      path: '/privacy'
-      fullPath: '/privacy/'
-      preLoaderRoute: typeof PrivacyIndexRouteImport
+    '/partnership': {
+      id: '/partnership'
+      path: '/partnership'
+      fullPath: '/partnership'
+      preLoaderRoute: typeof PartnershipRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/marketing/': {
-      id: '/marketing/'
-      path: '/marketing'
-      fullPath: '/marketing/'
-      preLoaderRoute: typeof MarketingIndexRouteImport
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/terms/$version': {
-      id: '/terms/$version'
-      path: '/terms/$version'
-      fullPath: '/terms/$version'
-      preLoaderRoute: typeof TermsVersionRouteImport
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/refund/$version': {
-      id: '/refund/$version'
-      path: '/refund/$version'
-      fullPath: '/refund/$version'
-      preLoaderRoute: typeof RefundVersionRouteImport
+    '/pt-history': {
+      id: '/pt-history'
+      path: '/pt-history'
+      fullPath: '/pt-history'
+      preLoaderRoute: typeof PtHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/privacy/$version': {
-      id: '/privacy/$version'
-      path: '/privacy/$version'
-      fullPath: '/privacy/$version'
-      preLoaderRoute: typeof PrivacyVersionRouteImport
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/marketing/$version': {
-      id: '/marketing/$version'
-      path: '/marketing/$version'
-      fullPath: '/marketing/$version'
-      preLoaderRoute: typeof MarketingVersionRouteImport
+    '/schedule': {
+      id: '/schedule'
+      path: '/schedule'
+      fullPath: '/schedule'
+      preLoaderRoute: typeof ScheduleRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/demo/trainer': {
-      id: '/demo/trainer'
-      path: '/demo/trainer'
-      fullPath: '/demo/trainer'
-      preLoaderRoute: typeof DemoTrainerRouteImport
+    '/signup-email': {
+      id: '/signup-email'
+      path: '/signup-email'
+      fullPath: '/signup-email'
+      preLoaderRoute: typeof SignupEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/demo/student': {
-      id: '/demo/student'
-      path: '/demo/student'
-      fullPath: '/demo/student'
-      preLoaderRoute: typeof DemoStudentRouteImport
+    '/students': {
+      id: '/students'
+      path: '/students'
+      fullPath: '/students'
+      preLoaderRoute: typeof StudentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/team': {
+      id: '/team'
+      path: '/team'
+      fullPath: '/team'
+      preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test': {
+      id: '/test'
+      path: '/test'
+      fullPath: '/test'
+      preLoaderRoute: typeof TestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test1': {
+      id: '/test1'
+      path: '/test1'
+      fullPath: '/test1'
+      preLoaderRoute: typeof Test1RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test2': {
+      id: '/test2'
+      path: '/test2'
+      fullPath: '/test2'
+      preLoaderRoute: typeof Test2RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/delete': {
+      id: '/account/delete'
+      path: '/account/delete'
+      fullPath: '/account/delete'
+      preLoaderRoute: typeof AccountDeleteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
@@ -585,11 +542,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/account/delete': {
-      id: '/account/delete'
-      path: '/account/delete'
-      fullPath: '/account/delete'
-      preLoaderRoute: typeof AccountDeleteRouteImport
+    '/demo/student': {
+      id: '/demo/student'
+      path: '/demo/student'
+      fullPath: '/demo/student'
+      preLoaderRoute: typeof DemoStudentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/demo/trainer': {
+      id: '/demo/trainer'
+      path: '/demo/trainer'
+      fullPath: '/demo/trainer'
+      preLoaderRoute: typeof DemoTrainerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing/': {
+      id: '/marketing/'
+      path: '/marketing'
+      fullPath: '/marketing/'
+      preLoaderRoute: typeof MarketingIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing/$version': {
+      id: '/marketing/$version'
+      path: '/marketing/$version'
+      fullPath: '/marketing/$version'
+      preLoaderRoute: typeof MarketingVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/': {
+      id: '/privacy/'
+      path: '/privacy'
+      fullPath: '/privacy/'
+      preLoaderRoute: typeof PrivacyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy/$version': {
+      id: '/privacy/$version'
+      path: '/privacy/$version'
+      fullPath: '/privacy/$version'
+      preLoaderRoute: typeof PrivacyVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund/': {
+      id: '/refund/'
+      path: '/refund'
+      fullPath: '/refund/'
+      preLoaderRoute: typeof RefundIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund/$version': {
+      id: '/refund/$version'
+      path: '/refund/$version'
+      fullPath: '/refund/$version'
+      preLoaderRoute: typeof RefundVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/': {
+      id: '/terms/'
+      path: '/terms'
+      fullPath: '/terms/'
+      preLoaderRoute: typeof TermsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms/$version': {
+      id: '/terms/$version'
+      path: '/terms/$version'
+      fullPath: '/terms/$version'
+      preLoaderRoute: typeof TermsVersionRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -612,6 +632,7 @@ const rootRouteChildren: RootRouteChildren = {
   TeamRoute: TeamRoute,
   TestRoute: TestRoute,
   Test1Route: Test1Route,
+  Test2Route: Test2Route,
   AccountDeleteRoute: AccountDeleteRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   DemoStudentRoute: DemoStudentRoute,
