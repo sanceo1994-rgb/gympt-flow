@@ -1,5 +1,26 @@
 # AI handoff
 
+## Social sharing and connection check (2026-12-11)
+
+- Verified GitHub access to `sanceo1994-rgb/gympt-flow` and signed-in Vercel access.
+  Vercel `pickgympt` deploys `main` to `www.pickgympt.kr` (`pickgympt.kr` redirects
+  there); `pickgympt_dev` deploys `test1` to `gympt-flow.vercel.app`.
+- Shared preview: `src/lib/social-preview.ts`, root/home metadata, and
+  `public/pickgympt-social-workout-v1.jpg` (1200x630, 98,688 bytes). The image uses
+  the existing otter identity, generated with the built-in image tool. Copy:
+  "PT 일정은 간단하게, 운동에 더 집중하게." The image hostname is built from
+  `VERCEL_PROJECT_PRODUCTION_URL`; `VITE_PUBLIC_SITE_URL` can explicitly override
+  it. Local builds default to `https://www.pickgympt.kr`.
+- Feature commit: `fe9f694` on `test1`; isolated equivalent for main: `9c2a235`
+  on `codex/social-preview-main`, in
+  `C:\Users\User\.codex\worktrees\social-preview\gympt-flow`.
+- Local build, TypeScript and raw SSR metadata/image checks passed. No database
+  changes. `npm run db:status` confirmed dev history matches through
+  `20261211041609`; older "not applied" notes below are historical.
+- Pre-existing uncommitted prototype work was preserved and excluded from this
+  change: `src/routes/test.tsx`, `test1.tsx`, `test2.tsx`, `routeTree.gen.ts`,
+  `src/components/particle-hero/`, `scheduling-lab/`, otter particles and outputs.
+
 ## Start of every session
 
 ```bash
