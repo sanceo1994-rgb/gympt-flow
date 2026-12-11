@@ -40,3 +40,24 @@ Kakao, Aligo and GA variables are the same for every environment.
    `pickgympt` replace the six Supabase variables with the prod values and redeploy.
    Leave `pickgympt_dev` on the dev values.
 5. Open pickgympt.kr: no "테스트 DB" label, and a Kakao login works.
+
+## Release flow (owner's decision 2026-12-11: official testing on Vercel, not localhost)
+
+1. Build on `test1`, check on localhost:8080 while working.
+2. New migration: `npm run db:push` (dev) first.
+3. Push `test1` to GitHub; test on gympt-flow.vercel.app (dev database).
+4. Before merging: `npm run db:push:prod:dry`, then `npm run db:push:prod -- pickgympt-live`.
+   Prod must never be behind the code that main deploys.
+5. Merge `test1` into `main`; www.pickgympt.kr deploys it.
+
+8081 (`live-site`) stays available for checking prod locally but is no longer part of
+the normal flow.
+
+## Payments
+
+- gympt-flow.vercel.app uses the PG's test mode keys and test webhook address only;
+  live PG keys exist only in the `pickgympt` Vercel project.
+- Test on the dev site before every release that touches billing: first payment,
+  renewal, failed renewal, cancel at period end, full and partial refund, credits
+  applied, duplicate webhook, tampered amount.
+- After launch, one small real payment and refund on www.pickgympt.kr.
