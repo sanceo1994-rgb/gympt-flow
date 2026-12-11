@@ -32,8 +32,8 @@ function gymLabel(gym: string | null) {
   return gym || "소속 센터 준비 중";
 }
 
-function trainerHref(id: string, weekStart?: string | null) {
-  return weekStart ? `/booking?trainer=${id}&week=${weekStart}` : `/booking?trainer=${id}`;
+function trainerHref(id: string) {
+  return `/booking?trainer=${id}`;
 }
 
 function rememberTrainer(trainer: SidebarTrainer) {
@@ -74,7 +74,6 @@ export function TrainerRankingSection() {
   const { user } = useAuth();
   const [trainers, setTrainers] = useState<SidebarTrainer[]>([]);
   const [myTrainer, setMyTrainer] = useState<SidebarTrainer | null>(null);
-  const [myTrainerPendingWeek, setMyTrainerPendingWeek] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -162,6 +161,7 @@ export function TrainerRankingSection() {
             .from("student_rosters" as never)
             .select("trainer_id")
             .eq("student_email", user.email.toLowerCase())
+            .is("student_user_id", null)
             .limit(1)
             .maybeSingle()
         ).data as { trainer_id: string } | null;
@@ -169,47 +169,6 @@ export function TrainerRankingSection() {
 
       const matched = roster ? (trainers.find((trainer) => trainer.id === roster.trainer_id) ?? null) : null;
       if (!cancelled) setMyTrainer(matched);
-      if (!matched?.user_id) {
-        if (!cancelled) setMyTrainerPendingWeek(null);
-        return;
-      }
-
-      // Find the earliest week where this trainer sent this student a time-
-      // selection request that hasn't been confirmed yet, so "나의 트레이너"
-      // lands on the open request instead of always defaulting to next week.
-      const { data: trainerProfile } = await supabase
-        .from("trainer_profiles")
-        .select("id")
-        .eq("user_id", matched.user_id)
-        .maybeSingle();
-      if (!trainerProfile) {
-        if (!cancelled) setMyTrainerPendingWeek(null);
-        return;
-      }
-
-      const { data: openSchedules } = await supabase
-        .from("weekly_schedules")
-        .select("id,week_start")
-        .eq("trainer_id", trainerProfile.id)
-        .not("request_sent_at", "is", null)
-        .is("confirmed_at", null)
-        .order("week_start", { ascending: true });
-      const scheduleIds = (openSchedules ?? []).map((s) => s.id);
-      if (!scheduleIds.length) {
-        if (!cancelled) setMyTrainerPendingWeek(null);
-        return;
-      }
-
-      const { data: recipientRows } = await supabase
-        .from("schedule_request_recipients" as never)
-        .select("schedule_id")
-        .eq("student_user_id", user.id)
-        .in("schedule_id", scheduleIds);
-      const recipientScheduleIds = new Set(
-        ((recipientRows ?? []) as unknown as { schedule_id: string }[]).map((r) => r.schedule_id),
-      );
-      const earliestOpen = (openSchedules ?? []).find((s) => recipientScheduleIds.has(s.id));
-      if (!cancelled) setMyTrainerPendingWeek(earliestOpen?.week_start ?? null);
     };
 
     void loadMyTrainer();
@@ -237,7 +196,7 @@ export function TrainerRankingSection() {
 
         {myTrainer && (
           <a
-            href={trainerHref(myTrainer.id, myTrainerPendingWeek)}
+            href={trainerHref(myTrainer.id)}
             onClick={() => rememberTrainer(myTrainer)}
             className="mt-3 block rounded-[16px] border-2 border-ink/70 bg-transparent p-3 transition hover:border-ink"
           >

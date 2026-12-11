@@ -186,6 +186,7 @@ export function LeftRail() {
             .from("student_rosters" as never)
             .select("trainer_id")
             .eq("student_email", user.email.toLowerCase())
+            .is("student_user_id", null)
             .limit(1)
             .maybeSingle()
         ).data as { trainer_id: string } | null;

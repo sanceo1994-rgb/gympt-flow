@@ -14,6 +14,8 @@ import {
   Clock3,
   CalendarOff,
   Crown,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { TrainerIntroSection } from "@/components/trainer-page/TrainerIntroSection";
 import { TrainerPageForm } from "@/components/trainer-page/TrainerPageForm";
@@ -41,6 +43,7 @@ import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
 import { OnboardingTour, type TourStep } from "@/components/OnboardingTour";
 import { planById } from "@/lib/subscription-plans";
+import { bookingTimeZone, bookingWeekOf, loadMemberBookingWeeks } from "@/lib/member-booking-weeks";
 
 export const Route = createFileRoute("/booking")({
   head: () => ({
@@ -341,6 +344,11 @@ function Booking() {
   const [isOt, setIsOt] = useState(false);
   const [busyCells, setBusyCells] = useState<Set<string>>(new Set());
   const [hasConfirmed, setHasConfirmed] = useState(false);
+  const [memberWeeks, setMemberWeeks] = useState<string[]>([]);
+  const [memberWeek, setMemberWeek] = useState<string | null>(null);
+  const [confirmedSessions, setConfirmedSessions] = useState<
+    { id: string; scheduled_at: string; duration_minutes: number }[]
+  >([]);
   const [submitting, setSubmitting] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -399,13 +407,13 @@ function Booking() {
   }, [locationSearch]);
 
   const weekDates = useMemo(() => {
-    const monday = new Date(`${requestedWeekStart()}T00:00:00`);
+    const monday = new Date(`${memberWeek ?? requestedWeekStart()}T00:00:00`);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(monday);
       d.setDate(d.getDate() + i);
       return d;
     });
-  }, [locationSearch]);
+  }, [locationSearch, memberWeek]);
   const weekRangeLabel = useMemo(() => {
     const start = weekDates[0];
     const end = weekDates[6];
@@ -417,10 +425,10 @@ function Booking() {
   const weekName = useMemo(() => {
     const thisMonday = new Date(`${nextWeekStart()}T00:00:00`);
     thisMonday.setDate(thisMonday.getDate() - 7);
-    const week = requestedWeekStart();
+    const week = memberWeek ?? requestedWeekStart();
     if (week === nextWeekStart()) return "다음 주";
     return week === formatLocalISODate(thisMonday) ? "이번 주" : "";
-  }, [locationSearch]);
+  }, [locationSearch, memberWeek]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -431,6 +439,14 @@ function Booking() {
       setRosterLoading(true);
       setRegisteredRoster(null);
       setMatchError(null);
+      setMemberWeeks([]);
+      setMemberWeek(null);
+      setConfirmedSessions([]);
+      setBookingSchedule(null);
+      setHasConfirmed(false);
+      setSelected(new Map());
+      setSubmitted(false);
+      setUnavailable(false);
 
       const urlTrainerId =
         typeof window === "undefined"
@@ -493,11 +509,12 @@ function Booking() {
         .eq("trainer_id", currentTrainerId)
         .maybeSingle();
 
-      if (!rosterResult.data && user.email) {
+      if (!rosterResult.data && !rosterResult.error && user.email) {
         rosterResult = await supabase
           .from("student_rosters" as never)
           .select(rosterSelect)
           .eq("student_email", user.email.toLowerCase())
+          .is("student_user_id", null)
           .eq("trainer_id", currentTrainerId)
           .maybeSingle();
       }
@@ -517,12 +534,44 @@ function Booking() {
 
       const isOwner = isTrainerRole && pageTrainer?.user_id === user.id;
       if ((matchedRoster || isOwner) && pageTrainer?.user_id) {
-        const ensured = await ensureBookingSchedule(pageTrainer.user_id, requestedWeekStart(), {
+        let bookingWeek = requestedWeekStart();
+        let hasSession = false;
+        if (matchedRoster && !isOwner) {
+          const currentWeek = bookingWeekOf(new Date());
+          try {
+            const { weeks, sessions } = await loadMemberBookingWeeks(pageTrainer, matchedRoster.id, user.id, currentWeek);
+            if (cancelled) return;
+            setMemberWeeks(weeks);
+            const explicitWeek = new URLSearchParams(window.location.search).get("week");
+            const chosenWeek = explicitWeek && weeks.includes(bookingWeek)
+              ? bookingWeek
+              : sessions.some((session) => bookingWeekOf(new Date(session.scheduled_at)) === currentWeek)
+                ? currentWeek
+                : weeks.find((week) => week > currentWeek) ?? weeks[0];
+            if (!chosenWeek) {
+              setRosterLoading(false);
+              return;
+            }
+            bookingWeek = chosenWeek;
+            setMemberWeek(chosenWeek);
+            const weekSessions = sessions.filter((session) => bookingWeekOf(new Date(session.scheduled_at)) === chosenWeek);
+            setConfirmedSessions(weekSessions);
+            hasSession = weekSessions.length > 0;
+            setHasConfirmed(hasSession);
+            setSubmitted(hasSession);
+          } catch {
+            if (cancelled) return;
+            setMatchError("예약 요청과 확정 일정을 불러오지 못했어요. 잠시 후 다시 시도해주세요.");
+            setRosterLoading(false);
+            return;
+          }
+        }
+        const ensured = await ensureBookingSchedule(pageTrainer.user_id, bookingWeek, {
           createIfMissing: isOwner,
         });
         if (cancelled) return;
 
-        if (matchedRoster && !ensured?.requestSentAt) {
+        if (matchedRoster && !hasSession && !ensured?.requestSentAt) {
           setBookingSchedule(null);
           setDemand({});
           setSelected(new Map());
@@ -535,7 +584,7 @@ function Booking() {
           return;
         }
 
-        if (matchedRoster && ensured?.requestSentAt) {
+        if (matchedRoster && !hasSession && ensured?.requestSentAt) {
           const { data: recipient } = await supabase
             .from("schedule_request_recipients" as never)
             .select("id")
@@ -595,7 +644,7 @@ function Booking() {
             setBusyCells(busy);
             const myPicks: Picks = new Map();
             let myUnavailable = false;
-            let myConfirmed = false;
+            let myConfirmed = hasSession;
             for (const sel of (ownSelections ?? []) as unknown as {
               slot_id: string | null;
               status: string;
@@ -647,8 +696,14 @@ function Booking() {
         ? "registered"
         : "notRegistered";
   const effectiveUnlocked =
-    !rosterLoading && (gateState === "owner" || (gateState === "registered" && !!bookingSchedule));
+    !rosterLoading && (gateState === "owner" || (gateState === "registered" && (!!bookingSchedule || confirmedSessions.length > 0)));
   const showGateOverlay = !authLoading && !rosterLoading && !effectiveUnlocked;
+  const showEmptySchedule = showGateOverlay && gateState === "registered";
+  const weekIndex = memberWeek ? memberWeeks.indexOf(memberWeek) : -1;
+  const weekHref = (week: string) => `/booking?trainer=${pageTrainerId}&week=${week}`;
+  const confirmedTime = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: bookingTimeZone, month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit",
+  });
   const displayTrainerName = trainerRecord?.name || "";
   const displayInstagramUrl = trainerRecord?.instagram_url;
   const trainerTheme = {
@@ -915,7 +970,16 @@ function Booking() {
     fn();
   };
 
-  const visibleHours = HOURS.filter((h) => h >= bookingStartHour && h < bookingEndHour);
+  const confirmedCells = new Map<string, string>();
+  for (const session of confirmedSessions) {
+    const seoul = new Date(Date.parse(session.scheduled_at) + 9 * 60 * 60 * 1000);
+    const day = DAYS[(seoul.getUTCDay() + 6) % 7];
+    const hour = seoul.getUTCHours();
+    confirmedCells.set(`${day}-${hour}`, `${hour}:${String(seoul.getUTCMinutes()).padStart(2, "0")}`);
+  }
+  const visibleHours = HOURS.filter((h) =>
+    (h >= bookingStartHour && h < bookingEndHour) || DAYS.some((day) => confirmedCells.has(`${day}-${h}`)),
+  );
 
   const freeMinutes = (key: string) => {
     const { day, hour } = splitHourKey(key);
@@ -1273,7 +1337,7 @@ function Booking() {
       {/* Gated booking area: blurred + locked until phone matches trainer's roster */}
       <div className="relative mt-16 sm:mt-20 sm:px-8">
         <div
-          className={showGateOverlay ? "pointer-events-none select-none blur-sm opacity-60" : ""}
+          className={showEmptySchedule ? "hidden" : showGateOverlay ? "pointer-events-none select-none blur-sm opacity-60" : ""}
           aria-hidden={showGateOverlay}
         >
           {/* Header */}
@@ -1286,16 +1350,43 @@ function Booking() {
                 {weekName && `${weekName} · `}
                 {weekRangeLabel}
               </p>
+              {weekIndex >= 0 && memberWeeks.length > 1 && (
+                <nav className="mt-3 flex gap-2" aria-label="예약 주차 이동">
+                  {[
+                    { week: memberWeeks[weekIndex - 1], label: "이전 주차", Icon: ChevronLeft },
+                    { week: memberWeeks[weekIndex + 1], label: "다음 주차", Icon: ChevronRight },
+                  ].map(({ week, label, Icon }) => week ? (
+                    <a key={label} href={weekHref(week)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-bold">
+                      <Icon className="h-4 w-4" /> {label}
+                    </a>
+                  ) : (
+                    <button key={label} type="button" disabled className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-bold opacity-40">
+                      <Icon className="h-4 w-4" /> {label}
+                    </button>
+                  ))}
+                </nav>
+              )}
               <h2 className="mt-2 text-[30px] font-black leading-[1.2] tracking-[-0.04em] text-ink break-keep sm:text-[38px]">
-                가능한 시간을 모두 골라주세요
+                {hasConfirmed ? "확정된 수업 일정" : "가능한 시간을 모두 골라주세요"}
               </h2>
-              <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.7] text-ink/65 break-keep">
-                {isOwnerTrainer
-                  ? "색이 진할수록 많은 회원이 고른 시간이에요."
-                  : isOt
-                    ? "PT 일정이 잡히고 남은 시간이에요. OT는 20분이면 충분해요."
-                    : "시간을 누르면 10분 단위로 조정할 수 있어요. PT는 50분이고, 정각에 시작하지 않을 수 있어요."}
-              </p>
+              {confirmedSessions.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {confirmedSessions.map((session) => (
+                    <li key={session.id} className="rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-900">
+                      확정 · {confirmedTime.format(new Date(session.scheduled_at))} · {session.duration_minutes}분
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!hasConfirmed && (
+                <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.7] text-ink/65 break-keep">
+                  {isOwnerTrainer
+                    ? "색이 진할수록 많은 회원이 고른 시간이에요."
+                    : isOt
+                      ? "PT 일정이 잡히고 남은 시간이에요. OT는 20분이면 충분해요."
+                      : "시간을 누르면 10분 단위로 조정할 수 있어요. PT는 50분이고, 정각에 시작하지 않을 수 있어요."}
+                </p>
+              )}
             </div>
             {isOwnerTrainer ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -1333,7 +1424,7 @@ function Booking() {
           </div>
 
           {/* Point reward */}
-          <div className="mt-8 flex items-center gap-4 rounded-[24px] bg-amber-50 px-5 py-5 sm:px-6">
+          <div hidden={hasConfirmed} className={hasConfirmed ? "hidden" : "mt-8 flex items-center gap-4 rounded-[24px] bg-amber-50 px-5 py-5 sm:px-6"}>
             <Coffee className="h-7 w-7 shrink-0 text-amber-700" />
             <div className="min-w-0 flex-1">
               <p className="text-[16px] font-bold leading-[1.5] text-ink break-keep">
@@ -1380,6 +1471,12 @@ function Booking() {
                     </div>
                     {DAYS.map((d, dayIndex) => {
                       const key = `${d}-${h}`;
+                      const confirmed = confirmedCells.get(key);
+                      if (confirmed) return (
+                        <div key={key} aria-label={`${d}요일 ${confirmed} 확정`} className="grid h-12 place-items-center rounded-[10px] bg-emerald-700 text-xs font-bold text-white sm:h-11">
+                          {confirmed}
+                        </div>
+                      );
                       const free = freeMinutes(key);
                       const closed =
                         defaultClosedSlots.has(`${dayIndex}-${h}`) ||
@@ -1395,7 +1492,7 @@ function Booking() {
                       return (
                         <button
                           key={key}
-                          disabled={closed}
+                          disabled={closed || hasConfirmed}
                           aria-label={
                             isMine ? `${pickLabel(key, mine)} 선택됨` : pickLabel(key, HOUR_CELLS)
                           }
@@ -1477,7 +1574,7 @@ function Booking() {
 
         {/* Match gate overlay */}
         {showGateOverlay && (
-          <div className="absolute inset-0 z-20 flex items-start justify-center pt-12">
+          <div className={showEmptySchedule ? "flex justify-center" : "absolute inset-0 z-20 flex items-start justify-center pt-12"}>
             <div className="w-[min(94%,440px)] rounded-[32px] bg-white p-8 text-center shadow-[0_24px_70px_rgba(20,10,20,0.16)] sm:p-10">
               <div className="mx-auto h-14 w-14 rounded-2xl bg-primary/10 grid place-items-center mb-4">
                 <Lock className="h-6 w-6 text-primary" />
@@ -1485,17 +1582,11 @@ function Booking() {
               {gateState === "registered" && !bookingSchedule ? (
                 <>
                   <h3 className="text-[24px] font-black leading-[1.35] tracking-[-0.03em] text-ink break-keep">
-                    아직 열린 조율 주차가 아니에요
+                    {matchError ? "예약 일정을 확인해 주세요" : "아직 받은 예약 요청이 없어요"}
                   </h3>
                   <p className="mt-3 text-[16px] text-ink/65 break-keep leading-relaxed">
-                    {weekRangeLabel} 주차는 {displayTrainerName} 트레이너가 아직 시간 선택 요청을 보내지 않았어요.
-                    받은 링크의 주차를 다시 확인해 주세요.
+                    {matchError ?? "트레이너가 예약 요청을 보내면 여기에 표시돼요."}
                   </p>
-                  {matchError && (
-                    <p className="mt-3 rounded-2xl bg-surface-muted px-4 py-3 text-[14px] leading-relaxed text-ink/65">
-                      {matchError}
-                    </p>
-                  )}
                   <div className="mt-5 grid gap-2 sm:grid-cols-2">
                     <button
                       type="button"
@@ -1584,6 +1675,7 @@ function Booking() {
       {/* Floating banner (student) */}
       {effectiveUnlocked &&
         !isOwnerTrainer &&
+        !hasConfirmed &&
         (() => {
           const willEarn = !unavailable && !submitted && weekPoints < 10 && (hasEmpty || fivePlus);
           const earnMsg = hasEmpty
