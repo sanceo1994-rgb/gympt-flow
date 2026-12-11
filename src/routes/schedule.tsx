@@ -281,6 +281,8 @@ type Student = {
   isOt: boolean;
   studentUserId?: string | null;
   rosterId?: string;
+  /** 명단에 적힌 이름. `name`은 동명이인을 구분하려고 번호가 붙을 수 있다. */
+  rosterName?: string;
 };
 
 const AI_RESULT_INIT = [
@@ -475,6 +477,11 @@ function slotKeyOf(assignment: TimedSession) {
   return `${assignment.day}-${Math.floor(assignment.start / 60)}`;
 }
 
+/** A confirmed time the trainer chose is not a time the member picked. */
+function isStudentPick(selection: object) {
+  return (selection as { student_picked?: boolean }).student_picked !== false;
+}
+
 function openCellsOf(slotKeys: string[], closedKeys: Set<string>) {
   return new Set(
     slotKeys.flatMap((key) => {
@@ -597,6 +604,8 @@ function Schedule() {
   const [confirmedMessageAtByName, setConfirmedMessageAtByName] = useState<Record<string, string>>(
     {},
   );
+  // 다른 학생을 그 시간으로 옮기면서 확정이 풀린 학생. 학생은 아직 확정된 줄 안다.
+  const [bumpedNames, setBumpedNames] = useState<Set<string>>(new Set());
 
   // Right-side panel for "요청 보내기" / "확정 알림"
   const [panel, setPanel] = useState<null | "invite" | "confirm">(null);
@@ -715,6 +724,27 @@ function Schedule() {
       // currently-viewed week).
       const now = Date.now();
       const rosterById = new Map((rosters ?? []).map((roster) => [roster.id, roster]));
+      // 화면은 학생을 이름으로 구분하므로, 같은 이름이 있으면 등록 순서대로 "(2)"를 붙인다.
+      // 응답은 이름이 아니라 회원 계정으로 연결해서, 명단 이름을 고쳐도 끊기지 않는다.
+      const displayNameByRosterId = new Map<string, string>();
+      const nameCount = new Map<string, number>();
+      for (const roster of activeRosters) {
+        const n = (nameCount.get(roster.student_name) ?? 0) + 1;
+        nameCount.set(roster.student_name, n);
+        displayNameByRosterId.set(roster.id, n === 1 ? roster.student_name : `${roster.student_name}(${n})`);
+      }
+      const nameOf = (roster: { id: string; student_name: string }) =>
+        displayNameByRosterId.get(roster.id) ?? roster.student_name;
+      const rosterByUserId = new Map<string, (typeof activeRosters)[number]>();
+      for (const roster of activeRosters) {
+        if (roster.student_user_id && !rosterByUserId.has(roster.student_user_id)) {
+          rosterByUserId.set(roster.student_user_id, roster);
+        }
+      }
+      const selectionName = (row: { student_user_id: string | null; student_name: string }) => {
+        const roster = row.student_user_id ? rosterByUserId.get(row.student_user_id) : undefined;
+        return roster ? nameOf(roster) : row.student_name;
+      };
       const latestCompleted = new Map<string, string>();
       const latestCompletedAt = new Map<string, number>();
       for (const session of sessions ?? []) {
@@ -754,7 +784,7 @@ function Schedule() {
               ts: new Date(session.updated_at).getTime(),
               item: {
                 kind: "cancelled",
-                who: roster.student_name,
+                who: nameOf(roster),
                 sessionNo: sessionNo + 1,
                 when: new Date(session.updated_at).toLocaleString("ko-KR"),
               },
@@ -767,7 +797,7 @@ function Schedule() {
             ts: scheduledTs,
             item: {
               kind: "completed",
-              who: roster.student_name,
+              who: nameOf(roster),
               sessionNo,
               remaining: roster.remaining_sessions,
               sessionId: session.id,
@@ -852,7 +882,8 @@ function Schedule() {
         setSentRosterIds(new Set());
         setDbStudents(
           activeRosters.map((roster) => ({
-            name: roster.student_name,
+            name: nameOf(roster),
+            rosterName: roster.student_name,
             avatarUrl: roster.student_user_id
               ? (avatarByUserId.get(roster.student_user_id) ?? null)
               : null,
@@ -871,6 +902,7 @@ function Schedule() {
           })),
         );
         setDbPicks({});
+        setBumpedNames(new Set());
         setDbAiResult([]);
         setDbUnassigned([]);
         setDbActivity(
@@ -926,7 +958,8 @@ function Schedule() {
             .eq("schedule_id", schedule.id),
           supabase
             .from("student_selections")
-            .select("id,slot_id,student_user_id,student_name,status,assigned_method,available_minutes,created_at")
+            // "*" so this keeps working before student_picked exists in the database.
+            .select("*")
             .eq("schedule_id", schedule.id)
             .order("created_at", { ascending: false }),
           supabase
@@ -956,23 +989,26 @@ function Schedule() {
         if (slot.is_closed) closedKeys.add(key);
       }
 
-      const selectionsByName = new Map<string, typeof selections>();
+      const selectionsByUser = new Map<string, NonNullable<typeof selections>>();
       const pickMap: Record<string, string[]> = {};
       for (const selection of selections ?? []) {
-        const list = selectionsByName.get(selection.student_name) ?? [];
-        list.push(selection);
-        selectionsByName.set(selection.student_name, list);
+        if (selection.student_user_id) {
+          const list = selectionsByUser.get(selection.student_user_id) ?? [];
+          list.push(selection);
+          selectionsByUser.set(selection.student_user_id, list);
+        }
         const slot = selection.slot_id ? slotById.get(selection.slot_id) : null;
-        if (slot && selection.status !== "unavailable") {
+        if (slot && selection.status !== "unavailable" && isStudentPick(selection)) {
           const key = `${DAYS[slot.day_of_week]}-${slot.hour}`;
-          pickMap[key] = [...(pickMap[key] ?? []), selection.student_name];
+          pickMap[key] = [...(pickMap[key] ?? []), selectionName(selection)];
         }
       }
 
       const students = activeRosters.map((roster) => {
-        const own = selectionsByName.get(roster.student_name) ?? [];
+        const own = roster.student_user_id ? (selectionsByUser.get(roster.student_user_id) ?? []) : [];
         const unavailable = own.some((selection) => selection.status === "unavailable");
         const picked = own.flatMap((selection) => {
+          if (!isStudentPick(selection)) return [];
           const slot = selection.slot_id ? slotById.get(selection.slot_id) : null;
           return slot
             ? [
@@ -987,7 +1023,8 @@ function Schedule() {
         const picks = picked.map((pick) => formatHourPick(pick.day, pick.hour, pick.minutes));
         const notYetSent = !sentRosterIds.has(roster.id);
         return {
-          name: roster.student_name,
+          name: nameOf(roster),
+          rosterName: roster.student_name,
           avatarUrl: roster.student_user_id
             ? (avatarByUserId.get(roster.student_user_id) ?? null)
             : null,
@@ -1049,8 +1086,8 @@ function Schedule() {
         if (selection.status !== "confirmed" || !selection.slot_id) continue;
         const slot = slotById.get(selection.slot_id);
         if (!slot) continue;
-        confirmedByName.set(selection.student_name, {
-          name: selection.student_name,
+        confirmedByName.set(selectionName(selection), {
+          name: selectionName(selection),
           day: DAYS[slot.day_of_week],
           ...confirmedTimeOf(selection.student_user_id, slot.day_of_week, slot.hour),
           method: selection.assigned_method === "manual" ? "manual" : "auto",
@@ -1071,8 +1108,8 @@ function Schedule() {
         if (!roster || roster.student_user_id) continue;
         const scheduledAt = new Date(session.scheduled_at);
         if (scheduledAt < targetMonday || scheduledAt >= weekEndDate) continue;
-        confirmedByName.set(roster.student_name, {
-          name: roster.student_name,
+        confirmedByName.set(nameOf(roster), {
+          name: nameOf(roster),
           day: DAYS[(scheduledAt.getDay() + 6) % 7],
           start: scheduledAt.getHours() * 60 + scheduledAt.getMinutes(),
           minutes: session.duration_minutes,
@@ -1091,6 +1128,24 @@ function Schedule() {
         }
       }
       setConfirmedMessageAtByName(messageTimes);
+      // 가장 최근 기록이 "확정 풀림"이고 지금도 확정이 없으면, 학생에게 다시 알려야 한다.
+      const latestKindByName = new Map<string, string>();
+      for (const row of activityRows ?? []) {
+        if (
+          row.who &&
+          !latestKindByName.has(row.who) &&
+          ["bumped", "confirm", "manual", "reschedule", "cancel_confirmed"].includes(row.kind)
+        ) {
+          latestKindByName.set(row.who, row.kind);
+        }
+      }
+      setBumpedNames(
+        new Set(
+          [...latestKindByName]
+            .filter(([who, kind]) => kind === "bumped" && !confirmedByName.has(who))
+            .map(([who]) => who),
+        ),
+      );
       const recommendation = recommendAssignments(
         students,
         openCellsOf(Object.keys(ids), closedKeys),
@@ -1108,7 +1163,7 @@ function Schedule() {
       const selectionRows = selections ?? [];
       const batches = new Map<string, typeof selectionRows>();
       for (const row of selectionRows) {
-        const key = `${row.student_name}__${row.created_at}`;
+        const key = `${selectionName(row)}__${row.created_at}`;
         const list = batches.get(key) ?? [];
         list.push(row);
         batches.set(key, list);
@@ -1116,21 +1171,21 @@ function Schedule() {
       const earliestByStudent = new Map<string, number>();
       for (const row of selectionRows) {
         const ts = new Date(row.created_at).getTime();
-        const prev = earliestByStudent.get(row.student_name);
-        if (prev === undefined || ts < prev) earliestByStudent.set(row.student_name, ts);
+        const prev = earliestByStudent.get(selectionName(row));
+        if (prev === undefined || ts < prev) earliestByStudent.set(selectionName(row), ts);
       }
       const pickItems = [...batches.values()].map((rows) => {
         const first = rows[0];
         const ts = new Date(first.created_at).getTime();
-        const isEdit = ts > (earliestByStudent.get(first.student_name) ?? ts);
+        const isEdit = ts > (earliestByStudent.get(selectionName(first)) ?? ts);
         const when = new Date(first.created_at).toLocaleString("ko-KR");
         const item: ActivityItem = rows.some((row) => row.status === "unavailable")
-          ? { kind: "unavailable", who: first.student_name, isEdit, when }
-          : { kind: "pick", who: first.student_name, count: rows.length, isEdit, when };
+          ? { kind: "unavailable", who: selectionName(first), isEdit, when }
+          : { kind: "pick", who: selectionName(first), count: rows.length, isEdit, when };
         return { ts, item };
       });
       const logItems = (activityRows ?? [])
-        .filter((row) => row.kind !== "confirm" || !row.who)
+        .filter((row) => (row.kind !== "confirm" || !row.who) && row.kind !== "bumped")
         .map((row) => {
           const when = new Date(row.created_at).toLocaleString("ko-KR");
           const start = (row.hour ?? 0) * 60 + (row.minute ?? 0);
@@ -1576,7 +1631,8 @@ function Schedule() {
         return {
           slot_id: slotId,
           student_user_id: studentUserId,
-          student_name: a.name,
+          student_name: studentByName.get(a.name)?.rosterName ?? a.name,
+          display_name: a.name,
           method: a.method,
           start_minute: a.start % 60,
           duration_minutes: a.minutes,
@@ -1589,6 +1645,7 @@ function Schedule() {
           slot_id: string;
           student_user_id: string;
           student_name: string;
+          display_name: string;
           method: "auto" | "manual";
           start_minute: number;
           duration_minutes: number;
@@ -1602,7 +1659,7 @@ function Schedule() {
 
     const { error } = await supabase.rpc("confirm_weekly_schedule", {
       p_schedule_id: scheduleId,
-      p_assignments: payload,
+      p_assignments: payload.map(({ display_name: _shown, ...row }) => row),
     });
     if (error) {
       console.error("confirm_weekly_schedule failed", error);
@@ -1622,7 +1679,12 @@ function Schedule() {
     setConfirmedAt(confirmedTimestamp);
     setConfirmedStudentNames((previous) => {
       const next = new Set(previous);
-      payload.forEach((row) => next.add(row.student_name));
+      payload.forEach((row) => next.add(row.display_name));
+      return next;
+    });
+    setBumpedNames((previous) => {
+      const next = new Set(previous);
+      payload.forEach((row) => next.delete(row.display_name));
       return next;
     });
     if (trainerId) {
@@ -1639,7 +1701,7 @@ function Schedule() {
             schedule_id: scheduleId,
             trainer_id: trainerId,
             kind: "confirm" as const,
-            who: row.student_name,
+            who: row.display_name,
             count: 1,
           })),
         ])
@@ -1653,8 +1715,8 @@ function Schedule() {
         ...previous,
         ...Object.fromEntries(
           payload.map((row) => [
-            row.student_name,
-            nextTimes[row.student_name] ?? confirmedTimestamp,
+            row.display_name,
+            nextTimes[row.display_name] ?? confirmedTimestamp,
           ]),
         ),
       }));
@@ -2548,6 +2610,16 @@ function Schedule() {
                   </td>
                   <td className="px-2 py-3 text-center text-ink-soft tabular-nums whitespace-nowrap">
                     {(() => {
+                      if (bumpedNames.has(s.name)) {
+                        return (
+                          <span
+                            className="inline-block max-w-[150px] whitespace-normal rounded-lg bg-destructive/10 px-2 py-1 text-[10.5px] font-extrabold leading-snug text-destructive"
+                            title="다른 학생을 이 시간으로 옮기면서 확정이 풀렸어요. 학생은 아직 확정된 줄 알아요."
+                          >
+                            확정 풀림 · 다시 알려주세요
+                          </span>
+                        );
+                      }
                       const sentAt = formatMessageSentAt(confirmedMessageAtByName[s.name]);
                       if (!sentAt || !confirmedStudentNames.has(s.name)) {
                         return <span className="text-muted-foreground">—</span>;
@@ -2642,6 +2714,11 @@ function Schedule() {
                       </p>
                     );
                   })()}
+                  {bumpedNames.has(s.name) && (
+                    <p className="mt-1 rounded-lg bg-destructive/10 px-2 py-1 text-[10.5px] font-extrabold text-destructive">
+                      확정이 풀렸어요 · 학생은 아직 확정된 줄 알아요. 다시 배정하고 알려주세요.
+                    </p>
+                  )}
                   {confirmedStudentNames.has(s.name) &&
                     confirmedMessageAtByName[s.name] && (
                       <p className="mt-1 text-[10.5px] font-bold text-emerald-700 tabular-nums">
@@ -2910,7 +2987,7 @@ function Schedule() {
                   {moveConflicts
                     .map((a) => `${a.name}님(${formatClockRange(a.start, a.minutes)})`)
                     .join(", ")}
-                  과 겹쳐요. 이대로 확정하면 겹치는 배정은 해제됩니다.
+                  과 겹쳐요. 이대로 확정하면 겹치는 배정은 해제되니, 그 학생에게 바뀐 내용을 꼭 알려주세요.
                 </p>
               )}
             </div>
@@ -2958,7 +3035,7 @@ function Schedule() {
                       {
                         slot_id: slotId,
                         student_user_id: studentUserId,
-                        student_name: movedName,
+                        student_name: movedStudent?.rosterName ?? movedName,
                         method: "manual",
                         start_minute: movedMinute,
                         duration_minutes: movedMinutes,
@@ -3018,6 +3095,18 @@ function Schedule() {
                 ];
                 setConfirmedStudentNames(new Set(nextConfirmed.map((a) => a.name)));
                 applyRecommendation(closed, nextConfirmed);
+                const bumped = assignments.filter(
+                  (a) =>
+                    a.name !== movedName &&
+                    confirmedStudentNames.has(a.name) &&
+                    sessionsOverlap(a, moved),
+                );
+                setBumpedNames((previous) => {
+                  const next = new Set(previous);
+                  next.delete(movedName);
+                  bumped.forEach((a) => next.add(a.name));
+                  return next;
+                });
                 const isReschedule = wasAlreadyConfirmed && !!previousAssignment;
                 if (trainerId) {
                   const { data: manualLog, error: logError } = await supabase
@@ -3072,7 +3161,10 @@ function Schedule() {
                 setEditing(null);
                 setActiveName(null);
                 fireToast(
-                  `${movedName}님께 ${movedDay}요일 ${formatClockRange(movedStart, movedMinutes)} PT 확정 알림을 보냈습니다`,
+                  `${movedName}님께 ${movedDay}요일 ${formatClockRange(movedStart, movedMinutes)} PT 확정 알림을 보냈습니다` +
+                    (bumped.length
+                      ? ` · ${bumped.map((a) => a.name).join(", ")}님은 확정이 풀렸어요`
+                      : ""),
                 );
               }}
               className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-bold inline-flex items-center gap-1.5"

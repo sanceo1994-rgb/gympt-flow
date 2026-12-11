@@ -76,8 +76,23 @@ another agent's changes just because they are uncommitted.
   as many PT members as it can, then OT around them. It is a bounded search, not a
   proven optimum; `npm run test:scheduling` compares it with exhaustive search on
   small cases.
-- A student with a confirmed time cannot resubmit; the trainer has to change it.
-  This is enforced in the booking page only, not by RLS.
+- **Picks survive trainer changes** (`20261210235851`, written and tested locally,
+  **not applied to dev or prod**). `student_selections.student_picked` is false for a
+  confirmed row the trainer created at a time the member never picked. Moving,
+  cancelling or overriding a confirmation turns picked rows back into `selected`
+  and deletes only the trainer-created ones (`release_confirmed_selections`). A
+  member whose confirmation was undone by another member's move gets a `bumped`
+  activity row and a "확정 풀림" notice on `/schedule`.
+- Members submit through `submit_my_selections()` (one transaction, refuses once a
+  time is confirmed, locks the week row like `confirm_weekly_schedule`). RLS no
+  longer lets members delete a confirmed row. Until the migration is applied the
+  booking page falls back to the old delete-and-insert.
+- `/schedule` links responses to members by account, not by name, and numbers
+  duplicate names ("김하린(2)"). `student_name` sent to the server is the roster name.
+- Still open from the launch review: no messages are actually sent (buttons say
+  Kakao), no copy-link button for requests, unplaced members are not told, one
+  session per member per week (confirming deletes the member's other sessions that
+  week), no realtime refresh, no response deadline.
 - `/test` and `/test1` are the old in-memory prototypes and can be removed once
   the owner has accepted the real screens.
 - **Session times were stored 9 hours late** (Korean hour saved as UTC). The RPCs

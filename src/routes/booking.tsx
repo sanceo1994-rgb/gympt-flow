@@ -1052,7 +1052,31 @@ function Booking() {
     if (!user || String(user.id).startsWith("virtual-") || !registeredRoster || !bookingSchedule)
       return null;
     const failed = "저장하지 못했어요. 잠시 후 다시 제출해 주세요.";
-    // The trainer may have confirmed a time while this page was open.
+    const alreadyConfirmed = "그사이 시간이 확정됐어요. 변경은 트레이너에게 말씀해 주세요.";
+    // One server call replaces the old response only if the new one is stored,
+    // and refuses once the trainer has confirmed a time.
+    const picksPayload = [...picks].flatMap(([key, minutes]) => {
+      const slotId = bookingSchedule.slotIds[key];
+      return slotId ? [{ slot_id: slotId, minutes }] : [];
+    });
+    const { data: outcome, error: submitError } = await supabase.rpc(
+      "submit_my_selections" as never,
+      {
+        p_schedule_id: bookingSchedule.id,
+        p_picks: markUnavailable ? [] : picksPayload,
+        p_unavailable: markUnavailable,
+      } as never,
+    );
+    if (!submitError) {
+      if (outcome === "confirmed") {
+        setHasConfirmed(true);
+        return alreadyConfirmed;
+      }
+      return null;
+    }
+    // Until the database has submit_my_selections, fall back to the old two-step save.
+    if (submitError.code !== "PGRST202" && submitError.code !== "42883") return failed;
+
     const { data: confirmedRows, error: checkError } = await supabase
       .from("student_selections" as never)
       .select("id")
@@ -1063,7 +1087,7 @@ function Booking() {
     if (checkError) return failed;
     if (confirmedRows?.length) {
       setHasConfirmed(true);
-      return "그사이 시간이 확정됐어요. 변경은 트레이너에게 말씀해 주세요.";
+      return alreadyConfirmed;
     }
 
     const base = {
