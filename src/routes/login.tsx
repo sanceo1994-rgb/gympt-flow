@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ArrowUp, ChevronLeft, MessageCircle, Check, Mail, ArrowRight, Sparkles, X, Lock, Phone, UserRound, Building2, MapPin } from "lucide-react";
 import heroDumbbell from "@/assets/hero-dumbbell.png";
 import trainerImg from "@/assets/role-trainer.png";
@@ -11,7 +11,7 @@ import { formatPhoneNumber } from "@/lib/phone";
 import { needsDisplayNameRepair, pickDisplayName } from "@/lib/display-name";
 import { trackEvent } from "@/lib/analytics";
 import { kakaoSdkLogin } from "@/lib/kakao-sdk";
-import { kakaoBridgeLogin } from "@/lib/kakao-bridge.functions";
+import { kakaoBridgeLogin, confirmMatchingKakaoPhone } from "@/lib/kakao-bridge.functions";
 import { realKakaoEmail } from "@/lib/kakao-email";
 import { requestPhoneOtp, verifyPhoneOtp, confirmUserPhone } from "@/lib/phone-otp.functions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -146,15 +146,23 @@ function Login() {
   // synthetic one — without this check, a returning member who previously
   // signed up by email would silently get a second, disconnected account.
   const [phoneDuplicate, setPhoneDuplicate] = useState(false);
-  // Tracks the exact number that passed OTP verification — recomputed
-  // against the current phone field so editing the number after verifying
-  // correctly un-verifies it instead of leaving a stale "verified" badge.
-  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
+  const [verifiedPhone, setVerifiedPhone] = useState<{ phone: string; source: "kakao" | "sms" } | null>(null);
+  const quickKakaoToken = useRef<string | null>(null);
 
   const allOk = agree.tos && agree.priv && agree.age;
   const phoneVerified =
-    verifiedPhone !== null && verifiedPhone.replace(/\D/g, "") === profile.phone.replace(/\D/g, "");
-  const desktopPhoneOtp = usePhoneOtp(profile.phone, phoneVerified, () => setVerifiedPhone(profile.phone));
+    verifiedPhone !== null && verifiedPhone.phone.replace(/\D/g, "") === profile.phone.replace(/\D/g, "");
+  const verifiedByKakao = phoneVerified && verifiedPhone?.source === "kakao";
+  const checkKakaoPhone = async (phone: string, save = false) => {
+    const { data } = await supabase.auth.getSession();
+    const accessToken = quickKakaoToken.current ?? data.session?.provider_token;
+    if (!accessToken) return false;
+    const result = await confirmMatchingKakaoPhone({ data: { accessToken, phone, save } });
+    return result.matched;
+  };
+  const phoneCheck = method === "kakao" ? checkKakaoPhone : undefined;
+  const onPhoneVerified = (source: "kakao" | "sms") => setVerifiedPhone({ phone: profile.phone, source });
+  const desktopPhoneOtp = usePhoneOtp(profile.phone, phoneVerified, onPhoneVerified, phoneCheck, verifiedByKakao);
   const toggleAll = (v: boolean) => setAgree({ tos: v, priv: v, age: v, marketing: v });
 
   const updateInviteCode = (value: string) => {
@@ -312,6 +320,8 @@ function Login() {
   };
 
   const startMethod = async (m: "kakao" | "email", kakaoMode: "quick" | "account" = "quick") => {
+    quickKakaoToken.current = null;
+    setVerifiedPhone(null);
     setMethod(m);
     setEmailErr(null);
     if (m === "email") {
@@ -338,9 +348,11 @@ function Login() {
           type: "magiclink",
         });
         if (otpError) throw otpError;
+        quickKakaoToken.current = accessToken;
         await completeKakaoSdkSession();
         return;
       } catch (sdkError) {
+        quickKakaoToken.current = null;
         console.warn("Kakao SDK login failed; falling back to OAuth redirect.", sdkError);
         if (localStorage.getItem("gympt-kakao-debug") === "1") {
           setEmailBusy(false);
@@ -512,7 +524,7 @@ function Login() {
   };
 
   const completeSignup = async () => {
-    if (!role) return;
+    if (!role || !phoneVerified) return;
     setEmailErr(null);
     setEmailBusy(true);
 
@@ -583,6 +595,18 @@ function Login() {
       }
 
       const normalizedPhone = formatPhoneNumber(profile.phone);
+      if (verifiedByKakao) {
+        try {
+          if (!await checkKakaoPhone(normalizedPhone, true)) {
+            throw new Error("카카오 전화번호를 다시 확인할 수 없어요. 번호 확인을 다시 눌러주세요.");
+          }
+        } catch (error) {
+          setVerifiedPhone(null);
+          setEmailBusy(false);
+          setEmailErr(error instanceof Error ? error.message : "전화번호를 다시 확인해주세요.");
+          return;
+        }
+      }
       const { error: metadataError } = await supabase.auth.updateUser({
         data: {
           name: profile.name,
@@ -603,9 +627,11 @@ function Login() {
         setStep("confirm");
         return;
       }
-      await confirmUserPhone({ data: { userId: kakaoUser.id, phone: normalizedPhone } }).catch((e) =>
-        console.error("[phone] confirmUserPhone failed (kakao signup):", e instanceof Error ? e.message : e),
-      );
+      if (!verifiedByKakao) {
+        await confirmUserPhone({ data: { userId: kakaoUser.id, phone: normalizedPhone } }).catch((e) =>
+          console.error("[phone] confirmUserPhone failed (kakao signup):", e instanceof Error ? e.message : e),
+        );
+      }
 
       const writes: PromiseLike<{ error: { message: string } | null }>[] = [
         supabase.from("profiles").upsert({
@@ -986,7 +1012,9 @@ function Login() {
                   emailBusy={emailBusy}
                   onComplete={completeSignup}
                   phoneVerified={phoneVerified}
-                  onPhoneVerified={() => setVerifiedPhone(profile.phone)}
+                  onPhoneVerified={onPhoneVerified}
+                  checkKakaoPhone={phoneCheck}
+                  verifiedByKakao={verifiedByKakao}
                   isTrainer={role === "trainer"}
                   gymName={trainerGym}
                   onGymChange={(name, gymId) => {
@@ -1042,6 +1070,11 @@ function Login() {
                       placeholder="010-0000-0000"
                       action={<PhoneVerifyTrigger otp={desktopPhoneOtp} />}
                     />
+                    {desktopPhoneOtp.checksKakao && !desktopPhoneOtp.verified && !desktopPhoneOtp.sent && (
+                      <p className="mt-1 text-[12px] text-ink-soft">
+                        카카오에 등록한 번호와 같으면 바로 확인돼요. 다르면 문자로 인증번호를 보내드려요.
+                      </p>
+                    )}
                     <PhoneVerifyCodeRow otp={desktopPhoneOtp} />
                     {method === "kakao" && phoneDuplicate && (
                       <div className="mt-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
@@ -1316,6 +1349,8 @@ function MobileSignupConfirm({
   onComplete,
   phoneVerified,
   onPhoneVerified,
+  checkKakaoPhone,
+  verifiedByKakao,
   isTrainer,
   gymName,
   onGymChange,
@@ -1330,7 +1365,9 @@ function MobileSignupConfirm({
   emailBusy: boolean;
   onComplete: () => void;
   phoneVerified: boolean;
-  onPhoneVerified: () => void;
+  onPhoneVerified: (source: "kakao" | "sms") => void;
+  checkKakaoPhone?: (phone: string) => Promise<boolean>;
+  verifiedByKakao: boolean;
   isTrainer: boolean;
   gymName: string;
   onGymChange: (name: string, gymId?: string | null) => void;
@@ -1366,7 +1403,7 @@ function MobileSignupConfirm({
   const current = steps[currentIndex] ?? steps[0];
   const doneCount = steps.filter((step) => step.valid).length;
   const Icon = current.icon;
-  const phoneOtp = usePhoneOtp(profile.phone, phoneVerified, onPhoneVerified);
+  const phoneOtp = usePhoneOtp(profile.phone, phoneVerified, onPhoneVerified, checkKakaoPhone, verifiedByKakao);
 
   // Tracks fill order (newest first) so the summary list above the floating
   // panel only ever shows what's actually been entered, stacking new entries
@@ -1500,7 +1537,16 @@ function MobileSignupConfirm({
               <PwRule ok={/[^a-zA-Z0-9]/.test(emailPw.password)} label="특수문자" />
             </div>
           )}
-          {current.key === "phone" && <PhoneVerifyCodeRow otp={phoneOtp} tone="dark" />}
+          {current.key === "phone" && (
+            <>
+              {phoneOtp.checksKakao && !phoneOtp.verified && !phoneOtp.sent && (
+                <p className="mt-2 text-[12px] text-ink-soft">
+                  카카오에 등록한 번호와 같으면 바로 확인돼요. 다르면 문자로 인증번호를 보내드려요.
+                </p>
+              )}
+              <PhoneVerifyCodeRow otp={phoneOtp} tone="dark" />
+            </>
+          )}
           <button
             type="button"
             onClick={moveNext}
@@ -1901,7 +1947,13 @@ function maskEmail(email: string): string {
 
 const PROVIDER_LABELS: Record<string, string> = { kakao: "카카오", email: "이메일" };
 
-function usePhoneOtp(phone: string, verified: boolean, onVerified: () => void) {
+function usePhoneOtp(
+  phone: string,
+  verified: boolean,
+  onVerified: (source: "kakao" | "sms") => void,
+  checkKakaoPhone?: (phone: string) => Promise<boolean>,
+  verifiedByKakao = false,
+) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1939,6 +1991,10 @@ function usePhoneOtp(phone: string, verified: boolean, onVerified: () => void) {
         });
         return;
       }
+      if (!sent && checkKakaoPhone && await checkKakaoPhone(phone).catch(() => false)) {
+        onVerified("kakao");
+        return;
+      }
       await requestPhoneOtp({ data: { phone } });
       setSent(true);
       setCooldown(60);
@@ -1954,7 +2010,7 @@ function usePhoneOtp(phone: string, verified: boolean, onVerified: () => void) {
     setBusy(true);
     try {
       await verifyPhoneOtp({ data: { phone, code } });
-      onVerified();
+      onVerified("sms");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "인증번호 확인에 실패했어요.");
     } finally {
@@ -1971,6 +2027,8 @@ function usePhoneOtp(phone: string, verified: boolean, onVerified: () => void) {
     cooldown,
     phoneValid,
     verified,
+    verifiedByKakao,
+    checksKakao: !!checkKakaoPhone,
     send,
     verify,
     duplicate,
@@ -1992,7 +2050,7 @@ function PhoneVerifyTrigger({
   if (otp.verified) {
     return (
       <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${dark ? "text-emerald-300" : "text-emerald-600"}`}>
-        <Check className="h-3 w-3" /> 인증완료
+        <Check className="h-3 w-3" /> {otp.verifiedByKakao ? "카카오 번호 확인 완료" : "인증완료"}
       </span>
     );
   }
@@ -2004,7 +2062,7 @@ function PhoneVerifyTrigger({
         disabled={!otp.phoneValid || otp.busy}
         className={`h-6 px-2.5 rounded-full text-[10.5px] font-extrabold disabled:opacity-40 ${dark ? "bg-white/15 text-white" : "bg-ink text-white"}`}
       >
-        {otp.busy && !otp.sent ? "발송 중..." : otp.sent ? "재전송" : "인증요청"}
+        {otp.busy && !otp.sent ? (otp.checksKakao ? "확인 중..." : "발송 중...") : otp.sent ? "재전송" : otp.checksKakao ? "번호 확인" : "인증요청"}
       </button>
       <Dialog open={!!otp.duplicate} onOpenChange={(v) => !v && otp.clearDuplicate()}>
         <DialogContent className="max-w-[420px] text-center">

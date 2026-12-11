@@ -13,6 +13,7 @@ PickGymPT uses Kakao OAuth through Supabase Auth. Never commit the Kakao REST AP
 4. Configure consent items for nickname and profile image.
 5. Configure account email if the Kakao app is eligible. Users can enter an email during PickGymPT onboarding when Kakao does not provide one.
 6. Create and activate the Kakao Login client secret.
+7. When eligible, enable the Kakao Account phone number (`phone_number`) consent item. This is optional for signup. A number missing from Kakao, or one that differs from the entered Korean mobile number, is verified by SMS.
 
 The Kakao REST API key is the Supabase `client_id`. The Kakao Login client secret is the Supabase `client_secret`.
 
@@ -36,6 +37,7 @@ Use the actual local port and production domain when they differ.
 3. Supabase returns to `/auth/callback` with a PKCE code.
 4. Existing members go directly to `/profile`.
 5. New members continue through terms, role selection, and profile completion.
+6. The member types their phone number. The server compares it with Kakao's response for the signed-in Kakao account and stores it as confirmed only after checking the match again at signup. Quick login and the OAuth callback both use the Kakao access token from that login. SMS is used when Kakao cannot confirm a match.
 
 ## Security
 

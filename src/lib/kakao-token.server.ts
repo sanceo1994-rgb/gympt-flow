@@ -4,6 +4,7 @@ type KakaoMeResponse = {
     email?: string;
     is_email_valid?: boolean;
     is_email_verified?: boolean;
+    phone_number?: string;
     profile?: {
       nickname?: string;
       profile_image_url?: string;
@@ -17,6 +18,7 @@ export type VerifiedKakaoUser = {
   avatar: string;
   /** Only set when Kakao says the address is valid and verified. */
   email: string | null;
+  phoneNumber: string | null;
 };
 
 // A Kakao access token is valid for whichever app issued it, so a working token
@@ -53,5 +55,6 @@ export async function verifyKakaoAccessToken(
     name: account.profile?.nickname ?? "",
     avatar: account.profile?.profile_image_url ?? "",
     email: emailTrusted && account.email ? account.email : null,
+    phoneNumber: typeof account.phone_number === "string" ? account.phone_number : null,
   };
 }
