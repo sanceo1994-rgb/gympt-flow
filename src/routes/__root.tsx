@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DatabaseBadge } from "@/components/DatabaseBadge";
 import {
   Outlet,
   Link,
@@ -22,9 +23,12 @@ function FloatingTools() {
   if (!mounted) return null;
   if (pathname.startsWith("/admin")) return null;
   return (
-    <Suspense fallback={null}>
-      <SupportFab />
-    </Suspense>
+    <>
+      <DatabaseBadge />
+      <Suspense fallback={null}>
+        <SupportFab />
+      </Suspense>
+    </>
   );
 }
 
