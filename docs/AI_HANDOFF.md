@@ -45,8 +45,8 @@ another agent's changes just because they are uncommitted.
   - Every new migration must also reach prod before the live site needs it.
   - `is_admin()` trusts an email address. Keep email confirmation on in prod and
     have the owner register that address before opening signup.
-- **RLS audit (2026-12-09)**: `20261209004300_close_rls_gaps` is on dev, **not on prod
-  yet**. It sorts before the unapplied `20261209004320` on purpose, so either can be
+- **RLS audit (2026-12-09)**: `20261209004300_close_rls_gaps` is on dev and prod
+  (prod: 2026-12-11). It sorts before the unapplied `20261209004320` on purpose, so either can be
   pushed without the other blocking it.
   - `trainer_profiles` and `app_ads` have column-level SELECT grants. `select("*")` on
     them fails, and a new column must be granted before the app can read it. The admin
