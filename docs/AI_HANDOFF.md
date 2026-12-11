@@ -14,6 +14,11 @@
 - Feature commit: `fe9f694` on `test1`; isolated equivalent for main: `9c2a235`
   on `codex/social-preview-main`, in
   `C:\Users\User\.codex\worktrees\social-preview\gympt-flow`.
+- Test deployment is Ready; its raw HTML references the test-domain JPEG,
+  which returns HTTP 200 and decodes to 1200x630. Production push was blocked
+  by automatic approval review because explicit production approval is needed.
+  User approval is pending; main is still `d6272a7`. After approval, push
+  `codex/social-preview-main` to main (no test1 merge), then verify live metadata.
 - Local build, TypeScript and raw SSR metadata/image checks passed. No database
   changes. `npm run db:status` confirmed dev history matches through
   `20261211041609`; older "not applied" notes below are historical.
