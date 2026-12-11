@@ -13,12 +13,13 @@ import roleStudent from "@/assets/role-student.png";
 import { Badge } from "@/components/Badge";
 import { Reveal } from "@/components/Reveal";
 import { useAuth } from "@/hooks/use-auth";
+import { SHARE_TITLE, SHARE_DESCRIPTION } from "@/lib/social-preview";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "픽짐피티 PickGymPT — PT 트레이너 일정 비서" },
-      { name: "description", content: "PT 일정 조율을 카톡으로 하나씩? 픽짐피티가 학생 선호 시간을 모아 AI 최적 시간표를 만들어드려요." },
+      { title: SHARE_TITLE },
+      { name: "description", content: SHARE_DESCRIPTION },
     ],
   }),
   component: Landing,

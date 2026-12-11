@@ -13,6 +13,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { AnalyticsProvider } from "@/components/AnalyticsProvider";
 
 import appCss from "../styles.css?url";
+import { SHARE_TITLE, SHARE_DESCRIPTION, SHARE_IMAGE, SHARE_IMAGE_ALT } from "@/lib/social-preview";
 
 const SupportFab = lazy(() => import("@/components/SupportFab").then((m) => ({ default: m.SupportFab })));
 
@@ -94,16 +95,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "픽짐피티 PickGymPT — PT 일정 비서" },
-      { name: "description", content: "운동은 선생님이, 일정은 픽짐피티가. 학생은 원하는 시간을 고르고, AI가 가장 많은 수업이 가능한 최적 시간표를 만들어드려요." },
+      { title: SHARE_TITLE },
+      { name: "description", content: SHARE_DESCRIPTION },
       { name: "author", content: "PickGymPT" },
       { name: "theme-color", content: "#FF2D8D" },
       { name: "color-scheme", content: "only light" },
       { name: "supported-color-schemes", content: "light" },
-      { property: "og:title", content: "픽짐피티 PickGymPT — PT 트레이너의 똑똑한 일정 비서" },
-      { property: "og:description", content: "선착순이 아니라, 모두에게 더 잘 맞는 시간표." },
+      { property: "og:title", content: SHARE_TITLE },
+      { property: "og:description", content: SHARE_DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "픽짐피티" },
+      { property: "og:locale", content: "ko_KR" },
+      { property: "og:image", content: SHARE_IMAGE },
+      { property: "og:image:type", content: "image/jpeg" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: SHARE_IMAGE_ALT },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: SHARE_TITLE },
+      { name: "twitter:description", content: SHARE_DESCRIPTION },
+      { name: "twitter:image", content: SHARE_IMAGE },
+      { name: "twitter:image:alt", content: SHARE_IMAGE_ALT },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -121,7 +133,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="ko">
       <head>
         <HeadContent />
       </head>

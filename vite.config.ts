@@ -9,6 +9,16 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
 // @cloudflare/vite-plugin builds from this — wrangler.jsonc main alone is insufficient.
 export default defineConfig({
+  vite: {
+    define: {
+      "import.meta.env.VITE_PUBLIC_SITE_URL": JSON.stringify(
+        process.env.VITE_PUBLIC_SITE_URL ||
+          (process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+            : "https://www.pickgympt.kr"),
+      ),
+    },
+  },
   nitro: {
     preset: "vercel",
   },
