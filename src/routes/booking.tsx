@@ -39,6 +39,7 @@ import {
   sessionCells,
 } from "@/lib/maximize-schedule";
 import { pickDisplayName } from "@/lib/display-name";
+import { applyHoursToUnsentWeeks as applyHoursToUnsentWeeksFor } from "@/lib/operating-hours";
 import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
 import { OnboardingTour, type TourStep } from "@/components/OnboardingTour";
@@ -829,44 +830,13 @@ function Booking() {
     return data.id;
   };
 
-  // Weeks are filled with open and closed hours when they are created, which is
-  // before the request goes out. Only hours that moved in or out of the operating
-  // time change, so single times the trainer closed by hand stay closed.
-  const applyHoursToUnsentWeeks = async (profileId: string) => {
-    const monday = new Date();
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const { data: weeks, error } = await supabase
-      .from("weekly_schedules" as never)
-      .select("id")
-      .eq("trainer_id", profileId)
-      .is("request_sent_at", null)
-      .gte("week_start", formatLocalISODate(monday));
-    if (error) throw error;
-    const weekIds = ((weeks ?? []) as unknown as { id: string }[]).map((week) => week.id);
-    if (!weekIds.length) return;
-
-    const changes = HOURS.flatMap((hour) => {
-      const wasOpen = hour >= bookingStartHour && hour < bookingEndHour;
-      const isOpen = hour >= hoursDraft.start && hour < hoursDraft.end;
-      if (wasOpen === isOpen) return [];
-      const days = DAYS.map((_, day) => day).filter(
-        (day) => !isOpen || !defaultClosedSlots.has(`${day}-${hour}`),
-      );
-      return [{ hour, days, isOpen }];
-    });
-    const results = await Promise.all(
-      changes.map(({ hour, days, isOpen }) =>
-        supabase
-          .from("time_slots" as never)
-          .update({ is_closed: !isOpen } as never)
-          .in("schedule_id", weekIds)
-          .eq("hour", hour)
-          .in("day_of_week", days),
-      ),
+  const applyHoursToUnsentWeeks = (profileId: string) =>
+    applyHoursToUnsentWeeksFor(
+      profileId,
+      { start: bookingStartHour, end: bookingEndHour },
+      hoursDraft,
+      defaultClosedSlots,
     );
-    const failed = results.find((result) => result.error);
-    if (failed?.error) throw failed.error;
-  };
 
   const saveBookingHours = async () => {
     if (hoursDraft.start >= hoursDraft.end) {

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadMemberNotes } from "@/lib/member-notes";
+import { saveOperatingHours } from "@/lib/operating-hours";
 import { RosterMemberName } from "@/components/RosterMemberName";
 import { loadRosterMemberNames } from "@/lib/roster-member-names";
 import { AppShell } from "@/components/AppShell";
@@ -26,6 +27,7 @@ import {
   OctagonAlert,
   UserX,
   UserPlus,
+  Clock3,
 } from "lucide-react";
 import {
   Dialog,
@@ -496,6 +498,27 @@ function MemberAvatar({ student, size = "h-9 w-9" }: { student: Student; size?: 
   );
 }
 
+/**
+ * One picked hour, e.g. "수 14시 (20–60분)": day and hour on top, the minute
+ * range underneath, so a chip never cuts its text off.
+ */
+function PickChip({ label }: { label: string }) {
+  const match = label.match(/^(\S+)\s+(\d{1,2})시(?:\s*\((.+)분\))?$/);
+  const main = match ? `${match[1]} ${Number(match[2])}시` : label;
+  const minutes = match?.[3];
+  return (
+    <span
+      className="inline-flex flex-col items-center justify-center rounded-lg bg-[#F1F1F4] px-2 py-1 leading-none text-[#171A1F]"
+      title={label}
+    >
+      <span className="whitespace-nowrap text-[11.5px] font-bold">{main}</span>
+      {minutes && (
+        <span className="mt-0.5 whitespace-nowrap text-[9.5px] font-semibold text-ink-soft">{minutes}분</span>
+      )}
+    </span>
+  );
+}
+
 function MemberNote({ note }: { note?: string }) {
   if (!note) return null;
   return (
@@ -604,6 +627,13 @@ function Schedule() {
   );
   const [bookingStartHour, setBookingStartHour] = useState(6);
   const [bookingEndHour, setBookingEndHour] = useState(22);
+  // trainer_profiles.id (weekly_schedules.trainer_id points here).
+  const [scheduleTrainerId, setScheduleTrainerId] = useState<string | null>(null);
+  const [hoursOpen, setHoursOpen] = useState(false);
+  const [hoursDraft, setHoursDraft] = useState({ start: 6, end: 22 });
+  const [hoursSaving, setHoursSaving] = useState(false);
+  // Raised to load the week again after the operating hours changed.
+  const [reloadKey, setReloadKey] = useState(0);
   const [defaultClosedSlots, setDefaultClosedSlots] = useState<Set<string>>(new Set());
   const isEffectivelyClosed = (dayIndex: number, hour: number, key: string) =>
     hour < bookingStartHour ||
@@ -872,6 +902,7 @@ function Schedule() {
       if (cancelled) return;
       if (!scheduleTrainer) return;
 
+      setScheduleTrainerId(scheduleTrainer.id);
       setBookingStartHour(scheduleTrainer.booking_start_hour ?? 6);
       setBookingEndHour(scheduleTrainer.booking_end_hour ?? 22);
       const { data: defaultClosedRows } = await supabase
@@ -1267,7 +1298,7 @@ function Schedule() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user?.id, weekOffset]);
+  }, [authLoading, user?.id, weekOffset, reloadKey]);
 
   const resetMemo = () => {
     setMemoFor(null);
@@ -1338,6 +1369,37 @@ function Schedule() {
   const fireToast = (t: string) => {
     setSendToast(t);
     setTimeout(() => setSendToast(null), 2400);
+  };
+
+  const saveHours = async () => {
+    if (hoursDraft.start >= hoursDraft.end) {
+      fireToast("시작 시간은 마지막 시간보다 빨라야 해요.");
+      return;
+    }
+    if (!scheduleTrainerId) return;
+    setHoursSaving(true);
+    try {
+      await saveOperatingHours(
+        scheduleTrainerId,
+        { start: bookingStartHour, end: bookingEndHour },
+        hoursDraft,
+        defaultClosedSlots,
+      );
+      setBookingStartHour(hoursDraft.start);
+      setBookingEndHour(hoursDraft.end);
+      setHoursOpen(false);
+      fireToast(
+        requestSentAt == null
+          ? "운영 시간을 저장했어요."
+          : "운영 시간을 저장했어요. 이미 보낸 이번 주 요청은 그대로예요.",
+      );
+      setReloadKey((key) => key + 1);
+    } catch (cause) {
+      console.error("[schedule-hours] save failed", cause);
+      fireToast("저장에 실패했어요. 다시 시도해주세요.");
+    } finally {
+      setHoursSaving(false);
+    }
   };
 
   const finishScheduleTour = () => {
@@ -2409,61 +2471,79 @@ function Schedule() {
           }
         />
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-soft">
-          <div className="flex items-center gap-2">
-            <span>0명</span>
-            <span className="h-3 w-5 rounded-sm border border-border heat-0" />
-            <span className="h-3 w-5 rounded-sm heat-1" />
-            <span className="h-3 w-5 rounded-sm heat-2" />
-            <span className="h-3 w-5 rounded-sm heat-3" />
-            <span className="h-3 w-5 rounded-sm heat-4" />
-            <span>4+ 명</span>
-          </div>
-          <div className="flex items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] font-semibold text-ink/60">
+            <span className="inline-flex items-center gap-2">
+              비어 있음
+              <span className="flex gap-1" aria-hidden>
+                <span className="h-3.5 w-3.5 rounded-[4px] bg-[#f4f4f6]" />
+                <span className="heat-1 h-3.5 w-3.5 rounded-[4px]" />
+                <span className="heat-2 h-3.5 w-3.5 rounded-[4px]" />
+                <span className="heat-3 h-3.5 w-3.5 rounded-[4px]" />
+                <span className="heat-4 h-3.5 w-3.5 rounded-[4px]" />
+              </span>
+              많이 고름
+            </span>
             <span className="inline-flex items-center gap-1.5">
-              <Lock className="h-3 w-3" /> 닫힌 시간
+              <span className="grid h-3.5 w-3.5 place-items-center rounded-[4px] border border-dashed border-ink/25 bg-white">
+                <Lock className="h-2 w-2 text-ink/40" />
+              </span>
+              닫힌 시간
             </span>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setHoursDraft({ start: bookingStartHour, end: bookingEndHour });
+              setHoursOpen(true);
+            }}
+            disabled={!scheduleTrainerId}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-muted/80 px-3.5 text-[12.5px] font-bold text-ink hover:bg-surface-muted disabled:opacity-40"
+          >
+            <Clock3 className="h-3.5 w-3.5" />
+            운영 시간 {String(bookingStartHour).padStart(2, "0")}:00–{String(bookingEndHour).padStart(2, "0")}:00
+          </button>
         </div>
 
-        <div
-          className={`relative -mx-5 mt-3 overflow-hidden rounded-none border-x-0 border-border [--time-col:26px] sm:mx-0 sm:rounded-2xl sm:border-x sm:[--time-col:44px] ${pendingClose.size > 0 ? "pb-28" : ""}`}
-        >
-          {todayIndex >= 0 && (
-            <div
-              className="pointer-events-none absolute inset-y-0 z-10 rounded-sm border-2 border-primary bg-primary/5"
-              style={{
-                left: `calc(var(--time-col) + ((100% - var(--time-col)) / 7) * ${todayIndex})`,
-                width: "calc((100% - var(--time-col)) / 7)",
-              }}
-            />
-          )}
-          <div className="relative z-20 grid grid-cols-[26px_repeat(7,minmax(0,1fr))] bg-surface-muted border-b border-border sm:grid-cols-[44px_repeat(7,minmax(0,1fr))]">
-            <div className="p-1 text-[12px] text-muted-foreground font-bold text-center sm:p-2">
-              시간
-            </div>
-            {DAYS.map((d, i) => (
-              <button
-                key={d}
-                onClick={() => closeDay(d)}
-                disabled={requestSentAt != null && !closeEditMode}
-                className="p-1 text-[15px] transition enabled:hover:bg-white disabled:cursor-default sm:p-2"
-                title="이 요일 전체 닫기/열기 토글"
-              >
-                <DayHeaderLabel day={d} date={weekDates[i]} i={i} />
-              </button>
-            ))}
+        <div className={`-mx-3 mt-5 sm:mx-0 ${pendingClose.size > 0 ? "pb-28" : ""}`}>
+          <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 pb-2.5 sm:grid-cols-[44px_repeat(7,minmax(0,1fr))] sm:gap-1.5">
+            <div />
+            {DAYS.map((d, i) => {
+              const isToday = i === todayIndex;
+              const tone = i === 5 ? "text-blue-600" : i === 6 ? "text-red-600" : "";
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => closeDay(d)}
+                  disabled={requestSentAt != null && !closeEditMode}
+                  className="rounded-xl py-1 text-center leading-tight transition enabled:hover:bg-surface-muted disabled:cursor-default"
+                  title="이 요일 전체 닫기/열기 토글"
+                >
+                  <p className={`text-[12px] font-semibold ${isToday ? "text-primary" : tone || "text-ink/60"}`}>{d}</p>
+                  <p
+                    className={`mx-auto mt-1 grid h-7 w-7 place-items-center rounded-full text-[15px] font-extrabold tabular-nums sm:h-8 sm:w-8 sm:text-[17px] ${
+                      isToday ? "bg-primary text-white" : tone || "text-ink"
+                    }`}
+                  >
+                    {weekDates[i].getDate()}
+                  </p>
+                </button>
+              );
+            })}
           </div>
-          <div className="relative z-20 grid grid-cols-[26px_repeat(7,minmax(0,1fr))] sm:grid-cols-[44px_repeat(7,minmax(0,1fr))]">
+          <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 sm:grid-cols-[44px_repeat(7,minmax(0,1fr))] sm:gap-1.5">
             {visibleHours.map((h) => (
               <React.Fragment key={h}>
                 <button
+                  type="button"
                   onClick={() => closeHour(h)}
                   disabled={requestSentAt != null && !closeEditMode}
-                  className="border-b border-border bg-surface-muted/60 grid place-items-center text-[12px] font-bold text-muted-foreground tabular-nums transition enabled:hover:bg-white disabled:cursor-default"
+                  className="flex items-center justify-center rounded-lg text-[12px] font-semibold tabular-nums text-ink/60 transition enabled:hover:bg-surface-muted disabled:cursor-default sm:text-[13px]"
                   title="이 시간 전체 닫기/열기 토글"
                 >
-                  {String(h).padStart(2, "0")}
+                  {h}
+                  <span className="sr-only sm:not-sr-only">시</span>
                 </button>
                 {DAYS.map((d, dayIndex) => {
                   const key = `${d}-${h}`;
@@ -2474,29 +2554,30 @@ function Schedule() {
                   const isPending = pendingClose.has(key);
                   const lvl = heatLevel(picks.length);
                   const willBeClosed = isClosed !== isPending; // XOR
+                  const editable = requestSentAt == null || closeEditMode;
                   return (
                     <button
                       key={key}
+                      type="button"
                       onClick={() => {
                         if (isOutOfRange) return;
-                        if (requestSentAt != null && !closeEditMode) {
+                        if (!editable) {
                           if (picks.length > 0) setSlotDetail({ label: `${d}요일 ${String(h).padStart(2, "0")}시`, names: picks });
                           return;
                         }
                         toggleCellPending(key);
                       }}
                       title={picks.length ? picks.join(", ") : "선택한 학생 없음"}
-                      className={`relative min-h-[56px] border-b border-l border-border transition group
-                        ${willBeClosed && !isPending ? "bg-muted text-muted-foreground/50" : ""}
-                        ${!willBeClosed ? `heat-${lvl}` : ""}
-                        ${isPending ? "ring-2 ring-ink-soft/60 ring-inset bg-ink-soft/10" : ""}
-                        ${(requestSentAt == null || closeEditMode) ? "hover:ring-2 hover:ring-ink/40 hover:ring-inset" : picks.length > 0 ? "cursor-pointer hover:brightness-[0.98]" : "cursor-default"}
+                      className={`group relative min-h-[52px] overflow-hidden rounded-[10px] transition sm:min-h-[56px] sm:rounded-[12px]
+                        ${willBeClosed ? "border border-dashed border-ink/20 bg-white" : lvl === 0 ? "bg-[#f4f4f6]" : `heat-${lvl}`}
+                        ${isPending ? "ring-2 ring-ink ring-inset" : ""}
+                        ${editable && !isOutOfRange ? "hover:ring-2 hover:ring-inset hover:ring-primary/50 active:scale-[0.97]" : picks.length > 0 ? "cursor-pointer hover:brightness-[0.97]" : "cursor-default"}
                       `}
                     >
-                      {willBeClosed && !isPending ? (
-                        <Lock className="absolute inset-0 m-auto h-3.5 w-3.5" />
+                      {willBeClosed ? (
+                        <Lock className="absolute inset-0 m-auto h-3.5 w-3.5 text-ink/30" />
                       ) : picks.length > 0 ? (
-                        <span className="flex min-h-[56px] flex-wrap content-center items-center justify-center gap-0.5 p-0.5 sm:gap-1 sm:p-1">
+                        <span className="flex min-h-[52px] flex-wrap content-center items-center justify-center gap-0.5 p-0.5 sm:min-h-[56px] sm:gap-1 sm:p-1">
                           {picks.slice(0, 2).map((name, index) => (
                             <span key={name} className={index === 1 ? "hidden min-w-0 max-w-full sm:block" : "min-w-0 max-w-full"}>
                               <StudentNameBadge
@@ -2524,7 +2605,7 @@ function Schedule() {
                         </span>
                       ) : null}
                       {isPending && (
-                        <span className="absolute top-1 right-1 h-4 px-1 rounded bg-ink-soft text-white text-[8px] font-extrabold grid place-items-center">
+                        <span className="absolute right-1 top-1 grid h-4 place-items-center rounded bg-ink px-1 text-[8px] font-extrabold text-white">
                           {isClosed ? "열기" : "닫기"}
                         </span>
                       )}
@@ -2535,6 +2616,66 @@ function Schedule() {
             ))}
           </div>
         </div>
+
+        {/* 운영 시간 — same setting as the booking page */}
+        <Dialog open={hoursOpen} onOpenChange={setHoursOpen}>
+          <DialogContent className="max-w-[420px]">
+            <DialogHeader>
+              <DialogTitle>운영 시간</DialogTitle>
+              <DialogDescription>
+                설정한 시간 바깥은 시간표에 보이지 않아요. 예약 화면의 운영 시간과 같은 설정이에요.
+                {requestSentAt != null && " 이미 요청을 보낸 이번 주는 그대로이고, 새로 보내는 요청부터 적용돼요."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-[13px] font-bold text-ink/65">시작 시간</span>
+                <select
+                  value={hoursDraft.start}
+                  onChange={(e) => setHoursDraft((p) => ({ ...p, start: Number(e.target.value) }))}
+                  className="mt-1.5 h-11 w-full rounded-xl bg-surface-muted/70 px-3 text-[15px] font-bold text-ink outline-none focus:bg-white focus:ring-2 focus:ring-primary"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, "0")}:00
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[13px] font-bold text-ink/65">마지막 시간</span>
+                <select
+                  value={hoursDraft.end}
+                  onChange={(e) => setHoursDraft((p) => ({ ...p, end: Number(e.target.value) }))}
+                  className="mt-1.5 h-11 w-full rounded-xl bg-surface-muted/70 px-3 text-[15px] font-bold text-ink outline-none focus:bg-white focus:ring-2 focus:ring-primary"
+                >
+                  {[...HOURS, 24].map((h) => (
+                    <option key={h} value={h}>
+                      {h === 24 ? "24:00" : `${String(h).padStart(2, "0")}:00`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <DialogFooter>
+              <button
+                type="button"
+                onClick={() => setHoursOpen(false)}
+                className="h-10 rounded-full bg-surface-muted/70 px-4 text-[12px] font-bold"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={saveHours}
+                disabled={hoursSaving}
+                className="h-10 rounded-full bg-primary px-4 text-[12px] font-extrabold text-white shadow-pop disabled:opacity-40"
+              >
+                {hoursSaving ? "저장 중..." : "저장"}
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </section>
 
       {/* SECTION 2 — Student responses */}
@@ -2547,22 +2688,18 @@ function Schedule() {
 
         {/* Desktop table */}
         <div className="mt-4 rounded-2xl border border-border overflow-x-auto hidden md:block">
-          <table className="w-full min-w-[760px] text-[13px]">
+          <table className="w-full min-w-[940px] text-[13px]">
             <thead className="bg-surface-muted">
-              <tr className="text-[11px] font-bold uppercase text-ink-soft">
-                <th className="px-4 py-3 text-left">
-                  학생{" "}
-                  <span className="text-muted-foreground/70 normal-case font-bold">(등록일)</span>
-                </th>
+              <tr className="text-[11px] font-bold uppercase text-ink-soft [&>th]:whitespace-nowrap">
+                <th className="px-4 py-3 text-left">회원</th>
+                <th className="px-2 py-3 text-center">등록일</th>
                 <th className="px-2 py-3 text-center">최근 PT</th>
                 <th className="px-2 py-3 text-center">남은 횟수</th>
                 <th className="px-2 py-3 text-center">상태</th>
-                <th className="px-2 py-3 text-center">선택한 시간</th>
-                <th className="px-2 py-3 text-center whitespace-nowrap">
-                  최종 확정 시간 / 확정 방식
-                </th>
-                <th className="px-2 py-3 text-center whitespace-nowrap">확정 메시지 발송 시간</th>
-                <th className="px-2 py-3 text-center whitespace-nowrap">수동 일정 조정</th>
+                <th className="px-3 py-3 text-left">선택한 시간</th>
+                <th className="px-2 py-3 text-center">최종 확정</th>
+                <th className="px-2 py-3 text-center">확정 알림</th>
+                <th className="px-2 py-3 text-center">조정</th>
               </tr>
             </thead>
             <tbody>
@@ -2577,16 +2714,24 @@ function Schedule() {
                     <div className="flex items-center gap-2.5">
                       <MemberAvatar student={s} />
                       <div className="min-w-0 leading-tight">
-                        <p className="font-bold text-ink text-[13px]">
-                          <RosterMemberName name={s.name} profileName={s.profileName} />
+                        <p className="flex items-center whitespace-nowrap font-bold text-ink text-[13px]">
+                          <span className="truncate" title={s.name}>{s.name}</span>
                           {s.isOt && <OtChip />}
                         </p>
+                        {s.profileName && s.profileName !== s.name && (
+                          <p
+                            className="mt-0.5 max-w-[150px] truncate text-[10.5px] font-semibold text-muted-foreground"
+                            title="회원이 직접 설정한 이름"
+                          >
+                            회원 설정 · {s.profileName}
+                          </p>
+                        )}
                         <MemberNote note={s.note} />
-                        <p className="text-[10.5px] text-muted-foreground/70 font-bold mt-0.5 tabular-nums">
-                          {s.joinedAt}
-                        </p>
                       </div>
                     </div>
+                  </td>
+                  <td className="px-2 py-3 text-center text-[12px] text-ink-soft tabular-nums whitespace-nowrap">
+                    {s.joinedAt}
                   </td>
                   <td className="px-2 py-3 text-center text-ink-soft tabular-nums whitespace-nowrap">
                     {s.lastPT}
@@ -2599,22 +2744,16 @@ function Schedule() {
                     </span>
                     <span className="text-muted-foreground"> / {s.total}회</span>
                   </td>
-                  <td className="px-2 py-3 text-center">
+                  <td className="px-2 py-3 text-center whitespace-nowrap">
                     <StatusBadge s={s.status} />
                   </td>
-                  <td className="px-2 py-3 text-ink-soft">
+                  <td className="px-3 py-3 text-ink-soft">
                     {s.picks.length === 0 ? (
-                      <div className="text-center text-muted-foreground">—</div>
+                      <span className="text-muted-foreground">—</span>
                     ) : (
-                      <div className="grid grid-cols-5 gap-1 justify-center">
+                      <div className="flex max-w-[290px] flex-wrap gap-1.5">
                         {sortPickLabels(s.picks).map((p) => (
-                          <span
-                            key={p}
-                            style={{ backgroundColor: "#F1F1F4", color: "#171A1F" }}
-                            className="inline-flex items-center justify-center px-1.5 h-6 rounded-full text-[11px] font-bold whitespace-nowrap truncate"
-                          >
-                            {p}
-                          </span>
+                          <PickChip key={p} label={p} />
                         ))}
                       </div>
                     )}
@@ -2725,13 +2864,7 @@ function Schedule() {
                   {s.picks.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {sortPickLabels(s.picks).map((p) => (
-                        <span
-                          key={p}
-                          style={{ backgroundColor: "#F1F1F4", color: "#171A1F" }}
-                          className="inline-flex items-center px-1.5 h-5 rounded-full text-[10.5px] font-bold whitespace-nowrap"
-                        >
-                          {p}
-                        </span>
+                        <PickChip key={p} label={p} />
                       ))}
                     </div>
                   )}
@@ -4243,7 +4376,7 @@ function StatusBadge({ s }: { s: Status }) {
   return (
     <span
       style={{ backgroundColor: map[s].bg, color: map[s].fg }}
-      className="inline-flex items-center gap-1 px-2.5 h-6 rounded-full text-[11px] font-bold"
+      className="inline-flex items-center gap-1 px-2.5 h-6 rounded-full text-[11px] font-bold whitespace-nowrap"
     >
       {icon}
       {s}
