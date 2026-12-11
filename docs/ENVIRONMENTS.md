@@ -26,7 +26,15 @@ Set the same names in each place, with that environment's project:
 
 Kakao, Aligo and GA variables are the same for every environment.
 
-## Switching the live site to prod (not done yet, as of 2026-12-11)
+## Switching the live site to prod (done 2026-12-11)
+
+pickgympt.kr has served the prod database since 2026-12-11 (checked: the site's
+bundle and requests use `fgmnwsaecuuwylstlkcs`). It still runs the June code
+(`2799904`) plus `d6272a7` on `main`, which only updates TanStack Start: Vercel
+refuses to build the vulnerable version (CVE-2026-102989). The `VITE_` variables in
+project `pickgympt` are now type Config, because Vercel no longer accepts Secret
+for them. Project `pickgympt` builds production only (Ignored Build Step).
+Steps as planned:
 
 1. Owner confirmed 2026-12-11: the dev database holds test accounts only, so nothing
    is copied to prod.

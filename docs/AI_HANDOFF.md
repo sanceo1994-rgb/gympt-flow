@@ -33,8 +33,9 @@ another agent's changes just because they are uncommitted.
     (2026-12-11). `C:\dev\gympt-live-test` is a worktree detached at the latest test1
     commit with a prod `.env`; the owner still has to paste the two prod keys, then
     `npm run live-site` serves it on 8081 (실서비스 확인 사이트).
-  - **The live site still uses the dev database.** Remaining: test against prod,
-    switch the Vercel env vars. Prod migrations go through
+  - **The live site uses the prod database since 2026-12-11**, still with the June
+    code (see `docs/ENVIRONMENTS.md`). `main` has `d6272a7`, which `test1` lacks;
+    merge `main` into `test1` before the next release. Prod migrations go through
     `npm run db:push:prod:dry` and `npm run db:push:prod -- pickgympt-live`.
   - Owner's decision: email signup stays, but people are verified by phone, not by
     email. "Confirm email" is off on prod.
