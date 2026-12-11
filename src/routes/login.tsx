@@ -12,6 +12,7 @@ import { needsDisplayNameRepair, pickDisplayName } from "@/lib/display-name";
 import { trackEvent } from "@/lib/analytics";
 import { kakaoSdkLogin } from "@/lib/kakao-sdk";
 import { kakaoBridgeLogin } from "@/lib/kakao-bridge.functions";
+import { realKakaoEmail } from "@/lib/kakao-email";
 import { requestPhoneOtp, verifyPhoneOtp, confirmUserPhone } from "@/lib/phone-otp.functions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { matchesKoreanSearch } from "@/lib/koreanSearch";
@@ -118,7 +119,11 @@ function Login() {
     initial: TrainerPageValues;
   } | null>(null);
   const [welcome, setWelcome] = useState<string | null>(null);
-  const [emailMode, setEmailMode] = useState<"login" | "signup" | null>(null);
+  const [emailMode, setEmailMode] = useState<"login" | "signup" | "kakao" | null>(null);
+  // The email Kakao shared (never the internal kakao_…@users.gympt.app
+  // handle). When present it is shown read-only: it is the Kakao account's
+  // email, not something the member logs in with here.
+  const [kakaoEmail, setKakaoEmail] = useState("");
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
@@ -197,8 +202,10 @@ function Login() {
     if (!pending) return;
     try {
       const kakaoProfile = JSON.parse(pending) as typeof profile;
+      const shared = realKakaoEmail(kakaoProfile.email);
       setMethod("kakao");
-      setProfile(kakaoProfile);
+      setKakaoEmail(shared);
+      setProfile({ ...kakaoProfile, email: shared });
       setStep("consent");
     } catch {
       setEmailErr("카카오 프로필을 불러오지 못했습니다. 다시 로그인해주세요.");
@@ -291,10 +298,12 @@ function Login() {
     }
 
     const metadata = kakaoUser.user_metadata ?? {};
+    const shared = realKakaoEmail(kakaoUser.email);
     setMethod("kakao");
+    setKakaoEmail(shared);
     setProfile({
       name: pickDisplayName(metadata.name, metadata.full_name, metadata.nickname) ?? "",
-      email: kakaoUser.email ?? "",
+      email: shared,
       phone: "",
       avatar: metadata.avatar_url || metadata.picture || "",
     });
@@ -364,14 +373,35 @@ function Login() {
       return;
     }
     setEmailBusy(true);
-    const { data: exists, error } = await supabase.rpc("email_exists", { check_email: email });
-    setEmailBusy(false);
-    if (error) {
+    // email_login_method also recognises Kakao members (by Kakao email or the
+    // contact email they typed at signup), who have no password here.
+    let loginMethod: string | null = null;
+    const { data: methodData, error: methodError } = await supabase.rpc(
+      "email_login_method" as never,
+      { check_email: email } as never,
+    );
+    if (!methodError) {
+      loginMethod = (methodData as unknown as string | null) ?? null;
+    } else if (methodError.code === "PGRST202" || methodError.code === "42883") {
+      const { data: exists, error } = await supabase.rpc("email_exists", { check_email: email });
+      if (error) {
+        setEmailBusy(false);
+        setEmailErr("확인하지 못했어요. 잠시 후 다시 시도해주세요.");
+        return;
+      }
+      loginMethod = exists ? "password" : null;
+    } else {
+      setEmailBusy(false);
       setEmailErr("확인하지 못했어요. 잠시 후 다시 시도해주세요.");
       return;
     }
+    setEmailBusy(false);
     setEmailPw({ email, password: "", confirm: "" });
-    if (exists) {
+    if (loginMethod === "kakao") {
+      setEmailMode("kakao");
+      return;
+    }
+    if (loginMethod) {
       setEmailMode("login");
       return;
     }
@@ -707,7 +737,7 @@ function Login() {
             onClick={() => {
               setEmailErr(null);
               // 비밀번호 입력 중이면 이메일 입력으로 먼저 돌아간다.
-              if (step === "email" && emailMode === "login") {
+              if (step === "email" && (emailMode === "login" || emailMode === "kakao")) {
                 setEmailMode(null);
                 return;
               }
@@ -765,10 +795,12 @@ function Login() {
               <div className="mt-6">
                 <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary">이메일로 계속하기</p>
                 <h2 className="mt-3 text-[24px] font-black leading-tight">
-                  {emailMode === "login" ? "다시 만나서 반가워요!" : "이메일을 입력해주세요"}
+                  {emailMode === "login" ? "다시 만나서 반가워요!" : emailMode === "kakao" ? "카카오로 가입한 계정이에요" : "이메일을 입력해주세요"}
                 </h2>
                 <p className="mt-2 text-[13px] text-ink-soft">
-                  {emailMode === "login" ? (
+                  {emailMode === "kakao" ? (
+                    <>이 이메일은 카카오로 가입한 계정에 연결돼 있어요. <b className="text-ink">카카오톡으로 로그인</b>하면 기존 계정 그대로 이어져요.</>
+                  ) : emailMode === "login" ? (
                     <>비밀번호를 입력하면 바로 로그인돼요.</>
                   ) : (
                     <>
@@ -777,6 +809,34 @@ function Login() {
                   )}
                 </p>
 
+                {emailMode === "kakao" ? (
+                  <div className="mt-5 grid gap-3">
+                    <div className="flex h-12 items-center gap-2.5 rounded-xl border border-border bg-surface-muted pl-3.5 pr-1.5">
+                      <Mail className="h-4 w-4 shrink-0 text-ink-soft" />
+                      <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{emailPw.email}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailMode(null);
+                          setEmailErr(null);
+                        }}
+                        className="h-9 shrink-0 rounded-lg px-3 text-[12px] font-bold text-primary hover:bg-primary/10"
+                      >
+                        변경
+                      </button>
+                    </div>
+                    {emailErr && <p className="text-[12px] font-bold text-destructive">{emailErr}</p>}
+                    <button
+                      type="button"
+                      onClick={() => startMethod("kakao", "quick")}
+                      disabled={emailBusy}
+                      className="mt-3 h-14 w-full rounded-2xl bg-[#FEE500] text-[#191600] text-[15px] font-extrabold inline-flex items-center justify-center gap-2 hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      <MessageCircle className="h-4 w-4 fill-[#191600]" />
+                      {emailBusy ? "카카오로 이동 중..." : "카카오톡으로 로그인"}
+                    </button>
+                  </div>
+                ) : (
                 <form
                   className="mt-5 grid gap-3"
                   onSubmit={(e) => {
@@ -838,6 +898,7 @@ function Login() {
                     {!emailBusy && <ArrowRight className="h-4 w-4" />}
                   </button>
                 </form>
+                )}
 
                 {emailMode === "login" && (
                 <p className="mt-4 text-center text-[11.5px] text-ink-soft">
@@ -917,6 +978,7 @@ function Login() {
               <div className="mt-6">
                 <MobileSignupConfirm
                   method={method}
+                  kakaoEmail={kakaoEmail}
                   profile={profile}
                   setProfile={setProfile}
                   emailPw={emailPw}
@@ -957,7 +1019,20 @@ function Login() {
 
                 <div className="mt-5 grid gap-3">
                   <Field label="이름" value={profile.name} onChange={(v) => setProfile((p) => ({ ...p, name: v }))} placeholder="홍길동" hint="실명을 입력하면 트레이너/회원이 더 원활하게 알아볼 수 있어요" />
-                  <Field label="이메일" type="email" value={profile.email} onChange={(v) => setProfile((p) => ({ ...p, email: v }))} placeholder="you@example.com" />
+                  {method === "kakao" && kakaoEmail ? (
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">카카오 계정 이메일</span>
+                      <div className="mt-1.5 flex h-12 items-center gap-2.5 rounded-xl border border-border bg-surface-muted px-3.5">
+                        <Mail className="h-4 w-4 shrink-0 text-ink-soft" />
+                        <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{kakaoEmail}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-medium text-muted-foreground">카카오에서 가져왔어요. 로그인은 카카오톡으로 해요.</p>
+                    </div>
+                  ) : method === "kakao" ? (
+                    <Field label="알림 받을 이메일" type="email" value={profile.email} onChange={(v) => setProfile((p) => ({ ...p, email: v.trim() }))} placeholder="you@example.com" hint="로그인은 카카오톡으로 해요" />
+                  ) : (
+                    <Field label="이메일" type="email" value={profile.email} onChange={(v) => setProfile((p) => ({ ...p, email: v }))} placeholder="you@example.com" />
+                  )}
                   <div>
                     <Field
                       label="전화번호"
@@ -1232,6 +1307,7 @@ function Stepper({ step, isTrainer }: { step: Step; isTrainer: boolean }) {
 
 function MobileSignupConfirm({
   method,
+  kakaoEmail,
   profile,
   setProfile,
   emailPw,
@@ -1246,6 +1322,7 @@ function MobileSignupConfirm({
   gyms,
 }: {
   method: "kakao" | "email";
+  kakaoEmail: string;
   profile: { name: string; email: string; phone: string; avatar: string };
   setProfile: Dispatch<SetStateAction<{ name: string; email: string; phone: string; avatar: string }>>;
   emailPw: { email: string; password: string; confirm: string };
@@ -1273,7 +1350,11 @@ function MobileSignupConfirm({
       ? [{ key: "gym" as const, label: "소속 헬스장", icon: Building2, value: hasGym ? gymName : "나중에 입력할게요", valid: hasGym || gymSkipped }]
       : []),
     { key: "phone" as const, label: "전화번호", icon: Phone, value: profile.phone, valid: phoneVerified },
-    { key: "email" as const, label: "이메일", icon: Mail, value: profile.email, valid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email.trim()) },
+    // A Kakao-shared email needs no step; without one, Kakao members give an
+    // address for notices (they still log in with Kakao).
+    ...(method === "kakao" && kakaoEmail
+      ? []
+      : [{ key: "email" as const, label: method === "kakao" ? "알림 받을 이메일" : "이메일", icon: Mail, value: profile.email, valid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email.trim()) }]),
     ...(method === "email"
       ? [
           { key: "password" as const, label: "비밀번호", icon: Lock, value: emailPw.password, valid: pwStrong(emailPw.password) },

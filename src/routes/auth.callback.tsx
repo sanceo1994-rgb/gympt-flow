@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { pickDisplayName } from "@/lib/display-name";
+import { realKakaoEmail } from "@/lib/kakao-email";
 import { trackEvent } from "@/lib/analytics";
 
 export const Route = createFileRoute("/auth/callback")({
@@ -59,9 +60,8 @@ function KakaoCallback() {
       const pendingProfile = {
         name:
           pickDisplayName(metadata.name, metadata.full_name, metadata.nickname) ??
-          user.email?.split("@")[0] ??
-          "",
-        email: user.email ?? "",
+          (realKakaoEmail(user.email).split("@")[0] || ""),
+        email: realKakaoEmail(user.email),
         phone: "",
         avatar: metadata.avatar_url || metadata.picture || "",
       };

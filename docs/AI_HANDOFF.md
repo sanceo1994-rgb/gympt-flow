@@ -142,6 +142,13 @@ another agent's changes just because they are uncommitted.
 ## Current database state
 
 - Linked Supabase project: `symnrjcgtltcgizwbaax`
+- 2026-12-11: `20261211041609_email_login_method.sql` is applied to **dev only**.
+  Apply it to prod (`npm run db:push:prod:dry`, then
+  `npm run db:push:prod -- pickgympt-live`) before `test1` is merged into `main`.
+  The login screen falls back to `email_exists` if the function is missing.
+- 2026-12-11: www.pickgympt.kr (Vercel `pickgympt`) now uses the prod database;
+  gympt-flow.vercel.app (`pickgympt_dev`, branch `test1`) uses dev. `main` got only
+  the TanStack security update (`d6272a7`, from the `C:\dev\gympt-hotfix` worktree).
 - Last checked with `npm run db:push` on 2026-06-29.
 - Remote migration history now matches every local migration from
   `20260512065037` through `20260622015032`; the workflow reports no unexplained
