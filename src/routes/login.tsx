@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ArrowUp, ChevronLeft, MessageCircle, Check, Mail, ArrowRight, Sparkles, X, Lock, Phone, UserRound, Building2, MapPin } from "lucide-react";
-import heroDumbbell from "@/assets/hero-dumbbell.png";
+import loginPhoto from "@/assets/login-pullup.webp";
 import trainerImg from "@/assets/role-trainer.png";
 import studentImg from "@/assets/role-student.png";
 import logo from "@/assets/pickgympt-logo.png";
@@ -733,10 +733,11 @@ function Login() {
 
   return (
     <div className="min-h-screen bg-surface grid lg:grid-cols-2">
-      {/* LEFT — original brand visual (May 10) */}
-      <div className="hidden lg:flex relative overflow-hidden bg-ink text-white p-10">
-        <div className="absolute -right-20 -bottom-20 h-96 w-96 rounded-full bg-primary/40 blur-3xl" />
-        <div className="absolute inset-0 bg-grid opacity-[0.08]" />
+      {/* LEFT — photo, kept at screen height while the long signup steps scroll */}
+      <div className="hidden lg:block bg-ink text-white">
+        <div className="sticky top-0 h-screen overflow-hidden p-10">
+        <img src={loginPhoto} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_12%]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/25" />
         <div className="relative flex flex-col h-full">
           <Link to="/" className="flex items-center gap-2">
             <div className="h-9 w-9 rounded-xl bg-primary grid place-items-center text-white font-black">G</div>
@@ -744,8 +745,7 @@ function Login() {
           </Link>
 
           <div className="mt-auto">
-            <img src={heroDumbbell} alt="" className="h-56 w-56 -ml-4" />
-            <h1 className="mt-6 text-[40px] font-black leading-[1.05]">
+            <h1 className="text-[40px] font-black leading-[1.05]">
               운동은 선생님이,<br /><span className="grad-pink-text">일정은 픽짐피티가.</span>
             </h1>
             <p className="mt-4 text-white/70 max-w-md">
@@ -757,6 +757,7 @@ function Login() {
               <span><b className="text-white">92%</b> 1순위 매칭</span>
             </div>
           </div>
+        </div>
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, Gift, LoaderCircle, X } from "lucide-react";
 import logo from "@/assets/pickgympt-logo.png";
+import loginPhoto from "@/assets/login-pullup.webp";
 import { supabase } from "@/integrations/supabase/client";
 import { LegalLinks } from "@/components/LegalLinks";
 import { REFERRAL, won } from "@/lib/referral";
@@ -27,9 +28,6 @@ type Invite = {
   avatar_url: string | null;
 };
 
-// Put a photo in /public and set its path here to use it behind the left panel.
-const HERO_PHOTO: string | null = null;
-
 function InvitePage() {
   const { code } = Route.useParams();
   const [invite, setInvite] = useState<Invite | null | undefined>(undefined);
@@ -54,18 +52,12 @@ function InvitePage() {
     <div className="grid min-h-screen bg-white lg:grid-cols-2">
       {/* LEFT — the invitation */}
       <aside className="relative hidden overflow-hidden bg-ink text-white lg:flex">
-        {HERO_PHOTO ? (
-          <>
-            <img src={HERO_PHOTO} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
-          </>
-        ) : (
-          <>
-            <div className="absolute -right-24 -top-24 h-[28rem] w-[28rem] rounded-full bg-primary/30 blur-3xl" />
-            <div className="absolute -bottom-32 left-10 h-[26rem] w-[26rem] rounded-full bg-[#7c3aed]/25 blur-3xl" />
-            <div className="absolute inset-0 bg-grid opacity-[0.07]" />
-          </>
-        )}
+        <img
+          src={loginPhoto}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover object-[50%_12%]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/25" />
 
         <div className="relative flex h-full w-full flex-col p-10">
           <Link to="/" className="flex items-center gap-2">
