@@ -1,5 +1,5 @@
 import { Check, Lock, LockOpen } from "lucide-react";
-import React, { type ReactNode } from "react";
+import React, { useRef, type ReactNode } from "react";
 
 import {
   Dialog,
@@ -215,17 +215,21 @@ export function DemandGrid({
   );
 }
 
+/** 창이 닫히는 애니메이션 동안 마지막 내용을 그대로 보여준다 */
+function useLastOpen<T>(open: boolean, value: T) {
+  const last = useRef(value);
+  if (open) last.current = value;
+  return last.current;
+}
+
 /** 칸을 누르면 아래에서 올라오는 명단. 여기서 바로 닫거나 다시 열 수 있다 */
 export function SlotSheet({
-  slotKey,
-  names,
-  isClosed,
-  canChange,
-  assignedNames,
+  slotKey: openKey,
   avatarOf,
   renderName = (name) => name,
   onClose,
   onToggleClosed,
+  ...current
 }: {
   slotKey: string | null;
   names: string[];
@@ -238,8 +242,12 @@ export function SlotSheet({
   onClose: () => void;
   onToggleClosed: () => void;
 }) {
+  const { slotKey, names, isClosed, canChange, assignedNames } = useLastOpen(openKey !== null, {
+    slotKey: openKey,
+    ...current,
+  });
   return (
-    <Sheet open={slotKey !== null} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={openKey !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="bottom"
         className="mx-auto max-h-[80dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] border-0 px-5 pb-6 pt-7 sm:px-7"
@@ -309,8 +317,8 @@ export function SlotSheet({
 
 /** 회원이 이미 고른 시간을 닫으려 할 때 한 번 더 묻는다 */
 export function CloseWarning({
-  slots,
-  fixedNames,
+  slots: openSlots,
+  fixedNames: openFixedNames,
   onCancel,
   onConfirm,
 }: {
@@ -321,8 +329,13 @@ export function CloseWarning({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const open = openSlots.length > 0;
+  const { slots, fixedNames } = useLastOpen(open, {
+    slots: openSlots,
+    fixedNames: openFixedNames,
+  });
   return (
-    <Dialog open={slots.length > 0} onOpenChange={(open) => !open && onCancel()}>
+    <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="max-w-[520px]">
         <DialogHeader>
           <DialogTitle>이 시간을 고른 회원이 있어요. 그래도 닫을까요?</DialogTitle>
