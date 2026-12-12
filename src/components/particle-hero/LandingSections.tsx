@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import studentImage from "@/assets/role-student.png";
 import trainerImage from "@/assets/role-trainer.png";
@@ -8,6 +8,8 @@ import { Reveal } from "@/components/Reveal";
 import { REFERRAL, won } from "@/lib/referral";
 import { Benefits } from "./Benefits";
 import { Pricing } from "./Pricing";
+import { Reviews } from "./Reviews";
+import { TimeCost } from "./TimeCost";
 import { TryPicking } from "./TryPicking";
 import {
   BUTTON,
@@ -38,6 +40,7 @@ export function LandingSections() {
       <TimeCost />
       <Fairness />
       <Demo />
+      <Reviews />
       <Pricing />
       <Invite />
       <Questions />
@@ -131,97 +134,6 @@ function Ribbon() {
         {line("수업은 늘리고")}
       </p>
     </div>
-  );
-}
-
-function Choice({
-  label,
-  values,
-  unit,
-  value,
-  onChange,
-}: {
-  label: string;
-  values: number[];
-  unit: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <div>
-      <p className="text-[15px] font-semibold">{label}</p>
-      <div role="group" aria-label={label} className="mt-3 flex flex-wrap gap-2">
-        {values.map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={option === value}
-            onClick={() => onChange(option)}
-            className={`h-11 min-w-[64px] rounded-[9px] px-4 text-[15px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21171C] ${option === value ? "bg-[#21171C] text-white" : "bg-[#F6F0E7] hover:bg-[#EDE3D5]"}`}
-          >
-            {option}
-            {unit}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** 지금 일정 맞추는 데 쓰는 시간을 직접 계산해 본다 */
-function TimeCost() {
-  const [members, setMembers] = useState(10);
-  const [minutes, setMinutes] = useState(5);
-  const total = members * minutes * 4;
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-
-  return (
-    <section data-scroll="pass" className={SECTION}>
-      <div className={`${WRAP} grid items-end gap-12 lg:grid-cols-[1fr_1.1fr]`}>
-        <div>
-          <Reveal>
-            <h2 className={TITLE}>
-              매주 흩어지는 시간,
-              <br />
-              <span className={MUTED}>한 달이면 얼마나 될까요?</span>
-            </h2>
-          </Reveal>
-          <div className="mt-10 space-y-7">
-            <Choice
-              label="일정을 맞추는 회원"
-              values={[3, 5, 10, 20]}
-              unit="명"
-              value={members}
-              onChange={setMembers}
-            />
-            <Choice
-              label="한 명당 한 주에 쓰는 시간"
-              values={[3, 5, 10, 15]}
-              unit="분"
-              value={minutes}
-              onChange={setMinutes}
-            />
-          </div>
-        </div>
-        <div
-          className="lg:text-right"
-          style={{ transform: "translateY(calc((0.5 - var(--t, 0.5)) * 90px))" }}
-        >
-          <p className={`text-[17px] ${MUTED}`}>지금 일정 맞추는 데 쓰는 시간</p>
-          <output
-            aria-live="polite"
-            className="mt-2 block whitespace-nowrap text-[clamp(44px,7.6vw,104px)] leading-[1.15] text-[#F5146E]"
-            style={PIXEL_FONT}
-          >
-            {[hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(" ")}
-          </output>
-          <p className={`mt-3 text-[14px] ${MUTED}`}>
-            {members}명 × {minutes}분 × 4주로 계산했어요
-          </p>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -344,7 +256,7 @@ function Demo() {
               <Link
                 key={demo.to}
                 to={demo.to}
-                className={`group relative block h-[250px] overflow-hidden rounded-[20px] p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21171C] sm:p-7 ${demo.tone}`}
+                className={`group relative block h-[250px] lg:h-full overflow-hidden rounded-[20px] p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#21171C] sm:p-7 ${demo.tone}`}
               >
                 <h3 className="text-[24px] font-semibold tracking-[-0.03em]">{demo.title}</h3>
                 <p className="mt-1 max-w-[11em] text-[15px] leading-relaxed text-[#6B5750] [word-break:keep-all]">

@@ -7,7 +7,7 @@ import { BUTTON, PANEL, StartLink } from "./ui";
 const LINK =
   "whitespace-nowrap rounded-[8px] px-2 py-2 transition-colors hover:bg-[#F6F0E7] focus-visible:outline-2 focus-visible:outline-[#21171C] sm:px-3.5";
 
-/** 맨 위에서는 길게 펼쳐지고, 조금만 내리면 짧아진다 */
+/** PC에서는 조금만 내리면 짧아진다. 휴대폰은 좌우 여백이 없어 그대로 둔다 */
 export function FloatingHeader() {
   const [long, setLong] = useState(true);
 
@@ -27,7 +27,7 @@ export function FloatingHeader() {
         className={`${PANEL} pointer-events-auto flex w-full items-center justify-between text-[13px] font-semibold transition-[max-width,padding] sm:text-[14px] ${ease} ${
           long
             ? "max-w-[1080px] p-2 sm:p-2.5 sm:pl-5"
-            : "max-w-[262px] p-1.5 pl-3 sm:max-w-[300px] sm:pl-4"
+            : "max-w-[1080px] p-2 sm:max-w-[580px] sm:pl-4"
         }`}
       >
         <Link to="/" aria-label="픽짐피티 홈" className="shrink-0">
@@ -36,16 +36,11 @@ export function FloatingHeader() {
             alt=""
             width={640}
             height={181}
-            className={`w-auto transition-[height] ${ease} ${long ? "h-[22px] sm:h-[32px]" : "h-[24px] sm:h-[26px]"}`}
+            className={`w-auto transition-[height] ${ease} h-[22px] ${long ? "sm:h-[32px]" : "sm:h-[26px]"}`}
           />
         </Link>
 
-        <div
-          inert={!long}
-          className={`flex items-center gap-1 transition-[max-width,opacity] sm:gap-3 ${ease} ${
-            long ? "max-w-[460px] opacity-100" : "max-w-0 overflow-hidden opacity-0"
-          }`}
-        >
+        <div className="flex items-center gap-1 sm:gap-3">
           <div
             role="group"
             aria-label="화면 미리보기"
@@ -70,16 +65,11 @@ export function FloatingHeader() {
           </a>
         </div>
 
-        <div className="flex shrink-0 items-center">
-          <Link to="/login" className={`${LINK} ${long ? "hidden sm:block" : ""}`}>
-            로그인
-          </Link>
-          <StartLink
-            className={`${BUTTON} whitespace-nowrap transition-[padding,background-color] ${ease} ${long ? "px-3 py-2.5 sm:px-6 sm:py-3" : "px-3.5 py-2"}`}
-          >
-            시작하기
-          </StartLink>
-        </div>
+        <StartLink
+          className={`${BUTTON} shrink-0 whitespace-nowrap px-3 py-2.5 transition-[padding,background-color] ${ease} ${long ? "sm:px-6 sm:py-3" : "sm:px-4"}`}
+        >
+          시작하기
+        </StartLink>
       </nav>
     </header>
   );

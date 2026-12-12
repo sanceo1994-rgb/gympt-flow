@@ -48,8 +48,8 @@ void main() {
   table.z += sin(uTime * 0.8 + aTable.x * 2.2) * 0.025;
 
   float assemble = smoothstep(r * 0.4, r * 0.4 + 0.6, uIntro);
-  float leave = smoothstep(0.87 + r * 0.02, 0.91 + r * 0.02, uProgress);
-  float arrive = smoothstep(0.91 + r * 0.02, 0.95 + r * 0.02, uProgress);
+  float leave = smoothstep(0.905 + r * 0.015, 0.935 + r * 0.015, uProgress);
+  float arrive = smoothstep(0.935 + r * 0.015, 0.964 + r * 0.015, uProgress);
   float away = max(1.0 - assemble, leave);
 
   vec3 position = mix(mix(otter, scatter, away), table, arrive);
@@ -359,12 +359,12 @@ function createPoses(aspect: number): Pose[] {
     const trainer = { scale: 2.6, x: halfWidth * 0.59, y: -1, yaw: -0.5 };
     return [
       { at: 0, ...hero },
-      { at: 0.16, ...card },
-      { at: 0.34, ...member, scale: 2.5, yaw: 0.4 },
-      { at: 0.45, ...member, scale: 2.8, yaw: 0.24 },
-      { at: 0.58, ...trainer, scale: 2.45, yaw: -0.52 },
-      { at: 0.72, ...trainer, yaw: -0.44 },
-      { at: 0.88, ...trainer, scale: 2.8, yaw: -0.3 },
+      { at: 0.116, ...card },
+      { at: 0.247, ...member, scale: 2.5, yaw: 0.4 },
+      { at: 0.6, ...member, scale: 2.8, yaw: 0.24 },
+      { at: 0.695, ...trainer, scale: 2.45, yaw: -0.52 },
+      { at: 0.796, ...trainer, yaw: -0.44 },
+      { at: 0.913, ...trainer, scale: 2.8, yaw: -0.3 },
     ];
   }
   const fit = Math.min(1, halfWidth / 0.7);
@@ -374,11 +374,11 @@ function createPoses(aspect: number): Pose[] {
   const trainer = { scale: 1.1 * fit, x: 0.12, y: 0.52, yaw: -0.42 };
   return [
     { at: 0, ...hero },
-    { at: 0.16, ...card },
-    { at: 0.34, ...member, yaw: 0.38 },
-    { at: 0.45, ...member, scale: member.scale * 1.06, yaw: 0.22 },
-    { at: 0.58, ...trainer, yaw: -0.48 },
-    { at: 0.88, ...trainer, scale: trainer.scale * 1.08, yaw: -0.28 },
+    { at: 0.116, ...card },
+    { at: 0.247, ...member, yaw: 0.38 },
+    { at: 0.6, ...member, scale: member.scale * 1.06, yaw: 0.22 },
+    { at: 0.695, ...trainer, yaw: -0.48 },
+    { at: 0.913, ...trainer, scale: trainer.scale * 1.08, yaw: -0.28 },
   ];
 }
 

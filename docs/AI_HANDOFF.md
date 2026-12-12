@@ -19,6 +19,23 @@
   come from the owner's supplied landing page; prices stay in `subscription-plans.ts`.
 - Wordmarks `src/assets/pickgympt-wordmark(-light).png` are cut from the official
   logo. The light one is for dark photos (login page).
+- Member scene steps 2 and 3 (members moving a confirmed PT themselves, day-of Kakao
+  reminder) are marked "오픈 예정": neither exists in the app yet. Build them, then
+  drop `soon` in `MemberPick.tsx`, before this page replaces `/`.
+- `Reviews.tsx`: put only real, consented reviews in `REVIEWS`. While it is empty the
+  section shows everyday situations instead, not presented as reviews.
+- `TryPicking.tsx` copies the look of `/booking`'s grid and bar; nothing is saved.
+
+## Closing hours members already picked (2026-12-12)
+
+- `src/components/schedule/DemandGrid.tsx` (grid, name list sheet, close warning) is
+  shared by `/schedule` and `/demo/trainer`, so both stay identical.
+- Cells show 1 name (phone) or 2 (PC) plus `+N명`. Clicking opens the full list with
+  close/reopen; in 시간 막기 mode clicks select several hours.
+- Closing a picked hour asks first. Picks stay in the DB, names turn grey, the plan is
+  recomputed without the hour, confirmed lessons stay. If a member resubmits while the
+  hour is closed, `submit_my_selections` drops their pick for it.
+- The demo keeps per-week state in memory and its bottom bar turns green after confirming.
 
 ## Roster names and quick scheduling (2026-12-11)
 

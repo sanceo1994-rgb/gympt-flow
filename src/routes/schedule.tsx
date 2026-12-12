@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadMemberNotes } from "@/lib/member-notes";
 import { saveOperatingHours } from "@/lib/operating-hours";
+import { getWeekDates } from "@/lib/week-dates";
+import { CloseWarning, DemandGrid, SlotSheet } from "@/components/schedule/DemandGrid";
 import { RosterMemberName } from "@/components/RosterMemberName";
 import { loadRosterMemberNames } from "@/lib/roster-member-names";
 import { AppShell } from "@/components/AppShell";
@@ -137,14 +139,6 @@ const PICKS: Record<string, string[]> = {
   "토-11": ["정수민", "박서윤", "이도현"],
 };
 
-function heatLevel(n: number) {
-  if (n <= 0) return 0;
-  if (n === 1) return 1;
-  if (n === 2) return 2;
-  if (n === 3) return 3;
-  return 4;
-}
-
 function getWeekLabel(offset: number) {
   const base = new Date();
   const mondayDistance = (base.getDay() + 6) % 7;
@@ -154,18 +148,6 @@ function getWeekLabel(offset: number) {
   end.setDate(end.getDate() + 6);
   const f = (d: Date) => `${d.getMonth() + 1}.${d.getDate()}`;
   return `${f(base)} – ${f(end)}`;
-}
-
-function getWeekDates(offset: number) {
-  const monday = new Date();
-  const mondayDistance = (monday.getDay() + 6) % 7;
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(monday.getDate() - mondayDistance + offset * 7);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday);
-    d.setDate(d.getDate() + i);
-    return d;
-  });
 }
 
 // Saturday (index 5) is blue, Sunday (index 6) is red, weekdays use the default ink color.
@@ -635,11 +617,6 @@ function Schedule() {
   // Raised to load the week again after the operating hours changed.
   const [reloadKey, setReloadKey] = useState(0);
   const [defaultClosedSlots, setDefaultClosedSlots] = useState<Set<string>>(new Set());
-  const isEffectivelyClosed = (dayIndex: number, hour: number, key: string) =>
-    hour < bookingStartHour ||
-    hour >= bookingEndHour ||
-    defaultClosedSlots.has(`${dayIndex}-${hour}`) ||
-    closed.has(key);
   const [editing, setEditing] = useState<Student | null>(null);
   const [activeName, setActiveName] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -675,7 +652,9 @@ function Schedule() {
   // Pending-close cells for floating confirm bar
   const [pendingClose, setPendingClose] = useState<Set<string>>(new Set());
   const [closeEditMode, setCloseEditMode] = useState(false);
-  const [slotDetail, setSlotDetail] = useState<{ label: string; names: string[] } | null>(null);
+  const [openSlot, setOpenSlot] = useState<string | null>(null);
+  // 회원이 이미 고른 시간을 닫기 전에 한 번 더 확인받는 칸들
+  const [closeWarning, setCloseWarning] = useState<Set<string> | null>(null);
   const [closeImpact, setCloseImpact] = useState<{ names: string[]; closedCount: number } | null>(null);
 
   // Memo panel state
@@ -1507,6 +1486,11 @@ function Schedule() {
     });
   };
 
+  const isOutOfRange = (dayIndex: number, hour: number) =>
+    hour < bookingStartHour ||
+    hour >= bookingEndHour ||
+    defaultClosedSlots.has(`${dayIndex}-${hour}`);
+
   const visibleHours = HOURS.filter(
     (h) =>
       (h >= bookingStartHour && h < bookingEndHour) ||
@@ -1540,20 +1524,29 @@ function Schedule() {
     });
   };
 
-  const applyPending = async () => {
-    // Count from a plain read of `closed`/`pendingClose` rather than inside the
+  // 닫으려는 칸 중에 회원이 고른 칸이 있으면 먼저 물어본다.
+  const requestApply = (keys: Set<string>) => {
+    if ([...keys].some((key) => !closed.has(key) && (PICKS[key]?.length ?? 0) > 0)) {
+      setCloseWarning(keys);
+      return;
+    }
+    void applyClosed(keys);
+  };
+
+  const applyClosed = async (changes: Set<string>) => {
+    // Count from a plain read of `closed`/`changes` rather than inside the
     // setClosed updater — React may invoke that updater more than once (e.g.
     // StrictMode), which silently double-counted toClose/toOpen while the
     // resulting Set itself stayed correct, so only the toast number was wrong.
     let toClose = 0,
       toOpen = 0;
-    pendingClose.forEach((k) => {
+    changes.forEach((k) => {
       if (closed.has(k)) toOpen++;
       else toClose++;
     });
 
     const nextClosed = new Set(closed);
-    pendingClose.forEach((k) => {
+    changes.forEach((k) => {
       if (nextClosed.has(k)) nextClosed.delete(k);
       else nextClosed.add(k);
     });
@@ -1561,16 +1554,23 @@ function Schedule() {
     setClosed(nextClosed);
     setPendingClose(new Set());
     if (requestSentAt != null) setCloseEditMode(false);
-    await Promise.all(
-      Array.from(pendingClose).map((key) => {
-        const slotId = slotIds[key];
-        if (!slotId) return Promise.resolve();
-        return supabase
-          .from("time_slots")
-          .update({ is_closed: !closed.has(key) })
-          .eq("id", slotId);
-      }),
+    const results = await Promise.all(
+      Array.from(changes).flatMap((key) =>
+        slotIds[key]
+          ? [
+              supabase
+                .from("time_slots")
+                .update({ is_closed: !closed.has(key) })
+                .eq("id", slotIds[key]),
+            ]
+          : [],
+      ),
     );
+    if (results.some((result) => result.error)) {
+      fireToast("시간을 저장하지 못했어요. 다시 시도해주세요.");
+      setReloadKey((key) => key + 1);
+      return;
+    }
     const parts: string[] = [];
     if (toClose) parts.push(`${toClose}개 시간을 닫았어요`);
     if (toOpen) parts.push(`${toOpen}개 시간을 다시 열었어요`);
@@ -1581,6 +1581,11 @@ function Schedule() {
       fireToast(parts.join(" · ") || "변경사항 저장됨");
     }
   };
+
+  const openSlotParts = parseSlotKey(openSlot ?? "");
+  const openSlotOutOfRange =
+    !openSlotParts || isOutOfRange(DAYS.indexOf(openSlotParts.day), openSlotParts.hour);
+  const openSlotClosed = openSlotOutOfRange || closed.has(openSlot ?? "");
 
   const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
   const todayIndex = useMemo(() => {
@@ -1717,6 +1722,8 @@ function Schedule() {
 
   const sendConfirm = async () => {
     setPanel(null);
+    setPendingClose(new Set());
+    setCloseEditMode(false);
     if (!scheduleId) {
       fireToast("일정을 불러오는 중이에요. 잠시 후 다시 시도해주세요.");
       return;
@@ -2467,7 +2474,7 @@ function Schedule() {
               ? "요청 전에는 셀을 눌러 안되는 시간을 자유롭게 닫을 수 있어요."
               : closeEditMode
                 ? "시간 막기 모드입니다. 변경할 셀을 고른 뒤 하단에서 저장하세요."
-                : "학생 이름이 모인 셀을 누르면 선택한 회원 전체를 확인할 수 있어요."
+                : "칸을 누르면 고른 회원 전체를 보고, 그 시간을 닫거나 다시 열 수 있어요."
           }
         />
 
@@ -2506,115 +2513,21 @@ function Schedule() {
         </div>
 
         <div className={`-mx-3 mt-5 sm:mx-0 ${pendingClose.size > 0 ? "pb-28" : ""}`}>
-          <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 pb-2.5 sm:grid-cols-[44px_repeat(7,minmax(0,1fr))] sm:gap-1.5">
-            <div />
-            {DAYS.map((d, i) => {
-              const isToday = i === todayIndex;
-              const tone = i === 5 ? "text-blue-600" : i === 6 ? "text-red-600" : "";
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => closeDay(d)}
-                  disabled={requestSentAt != null && !closeEditMode}
-                  className="rounded-xl py-1 text-center leading-tight transition enabled:hover:bg-surface-muted disabled:cursor-default"
-                  title="이 요일 전체 닫기/열기 토글"
-                >
-                  <p className={`text-[12px] font-semibold ${isToday ? "text-primary" : tone || "text-ink/60"}`}>{d}</p>
-                  <p
-                    className={`mx-auto mt-1 grid h-7 w-7 place-items-center rounded-full text-[15px] font-extrabold tabular-nums sm:h-8 sm:w-8 sm:text-[17px] ${
-                      isToday ? "bg-primary text-white" : tone || "text-ink"
-                    }`}
-                  >
-                    {weekDates[i].getDate()}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-          <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] gap-1 sm:grid-cols-[44px_repeat(7,minmax(0,1fr))] sm:gap-1.5">
-            {visibleHours.map((h) => (
-              <React.Fragment key={h}>
-                <button
-                  type="button"
-                  onClick={() => closeHour(h)}
-                  disabled={requestSentAt != null && !closeEditMode}
-                  className="flex items-center justify-center rounded-lg text-[12px] font-semibold tabular-nums text-ink/60 transition enabled:hover:bg-surface-muted disabled:cursor-default sm:text-[13px]"
-                  title="이 시간 전체 닫기/열기 토글"
-                >
-                  {h}
-                  <span className="sr-only sm:not-sr-only">시</span>
-                </button>
-                {DAYS.map((d, dayIndex) => {
-                  const key = `${d}-${h}`;
-                  const picks = PICKS[key] ?? [];
-                  const isOutOfRange =
-                    h < bookingStartHour || h >= bookingEndHour || defaultClosedSlots.has(`${dayIndex}-${h}`);
-                  const isClosed = isOutOfRange || closed.has(key);
-                  const isPending = pendingClose.has(key);
-                  const lvl = heatLevel(picks.length);
-                  const willBeClosed = isClosed !== isPending; // XOR
-                  const editable = requestSentAt == null || closeEditMode;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => {
-                        if (isOutOfRange) return;
-                        if (!editable) {
-                          if (picks.length > 0) setSlotDetail({ label: `${d}요일 ${String(h).padStart(2, "0")}시`, names: picks });
-                          return;
-                        }
-                        toggleCellPending(key);
-                      }}
-                      title={picks.length ? picks.join(", ") : "선택한 학생 없음"}
-                      className={`group relative min-h-[52px] overflow-hidden rounded-[10px] transition sm:min-h-[56px] sm:rounded-[12px]
-                        ${willBeClosed ? "border border-dashed border-ink/20 bg-white" : lvl === 0 ? "bg-[#f4f4f6]" : `heat-${lvl}`}
-                        ${isPending ? "ring-2 ring-ink ring-inset" : ""}
-                        ${editable && !isOutOfRange ? "hover:ring-2 hover:ring-inset hover:ring-primary/50 active:scale-[0.97]" : picks.length > 0 ? "cursor-pointer hover:brightness-[0.97]" : "cursor-default"}
-                      `}
-                    >
-                      {willBeClosed ? (
-                        <Lock className="absolute inset-0 m-auto h-3.5 w-3.5 text-ink/30" />
-                      ) : picks.length > 0 ? (
-                        <span className="flex min-h-[52px] flex-wrap content-center items-center justify-center gap-0.5 p-0.5 sm:min-h-[56px] sm:gap-1 sm:p-1">
-                          {picks.slice(0, 2).map((name, index) => (
-                            <span key={name} className={index === 1 ? "hidden min-w-0 max-w-full sm:block" : "min-w-0 max-w-full"}>
-                              <StudentNameBadge
-                                name={name}
-                                avatarUrl={studentByName.get(name)?.avatarUrl}
-                                compact
-                                tone={lvl >= 4 ? "heat" : "light"}
-                              />
-                            </span>
-                          ))}
-                          {picks.length > 1 && (
-                            <span
-                              className={`text-[9px] font-extrabold leading-tight sm:hidden ${lvl >= 4 ? "text-white" : "text-ink"}`}
-                            >
-                              +{picks.length - 1}명
-                            </span>
-                          )}
-                          {picks.length > 2 && (
-                            <span
-                              className={`hidden text-[11px] font-extrabold leading-tight sm:inline ${lvl >= 4 ? "text-white" : "text-ink"}`}
-                            >
-                              +{picks.length - 2}명
-                            </span>
-                          )}
-                        </span>
-                      ) : null}
-                      {isPending && (
-                        <span className="absolute right-1 top-1 grid h-4 place-items-center rounded bg-ink px-1 text-[8px] font-extrabold text-white">
-                          {isClosed ? "열기" : "닫기"}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </React.Fragment>
-            ))}
-          </div>
+          <DemandGrid
+            hours={visibleHours}
+            weekDates={weekDates}
+            todayIndex={todayIndex}
+            picks={PICKS}
+            closed={closed}
+            pending={pendingClose}
+            editable={requestSentAt == null || closeEditMode}
+            isOutOfRange={isOutOfRange}
+            avatarOf={(name) => studentByName.get(name)?.avatarUrl}
+            onToggle={toggleCellPending}
+            onOpen={setOpenSlot}
+            onToggleDay={closeDay}
+            onToggleHour={closeHour}
+          />
         </div>
 
         {/* 운영 시간 — same setting as the booking page */}
@@ -3826,7 +3739,7 @@ function Schedule() {
                   </span>
                 </span>
                 <p className="mt-[7px] text-[14.5px] font-bold leading-tight tracking-tight text-white sm:text-[16px]">
-                  <span className="sm:hidden">다음 주 응답 현황 · {sentStudentsCount}명 발송됨</span>
+                  <span className="sm:hidden">{WEEK_LABELS[weekOffset]} 응답 현황 · {sentStudentsCount}명 발송됨</span>
                   <span className="hidden sm:inline">
                     {WEEK_LABELS[weekOffset]} 응답 현황 · {sentStudentsCount}명에게 알림 발송됨
                   </span>
@@ -3981,7 +3894,7 @@ function Schedule() {
               <X className="h-3.5 w-3.5" /> 취소
             </button>
             <button
-              onClick={applyPending}
+              onClick={() => requestApply(pendingClose)}
               className="h-11 px-4 rounded-xl bg-primary text-white text-[13px] font-bold inline-flex items-center gap-1 shrink-0 hover:brightness-110"
             >
               <Check className="h-4 w-4" /> 시간 막기
@@ -3990,42 +3903,38 @@ function Schedule() {
         </div>
       )}
 
-      <Dialog open={!!slotDetail} onOpenChange={(open) => !open && setSlotDetail(null)}>
-        <DialogContent className="max-w-[520px]">
-          <DialogHeader>
-            <div className="mb-3 grid h-28 w-28 place-items-center rounded-[28px] bg-primary/10 text-primary [&>svg]:h-10 [&>svg]:w-10">
-              <Users />
-            </div>
-            <DialogTitle>{slotDetail?.label} 선택 회원</DialogTitle>
-            <DialogDescription>
-              이 시간에 가능하다고 응답한 회원은 {slotDetail?.names.length ?? 0}명입니다.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {slotDetail?.names.map((name) => (
-              <div
-                key={name}
-                className="flex min-h-12 items-center gap-2 rounded-2xl bg-surface-muted px-3 text-left"
-              >
-                {studentByName.get(name)?.avatarUrl ? (
-                  <img
-                    src={studentByName.get(name)?.avatarUrl ?? ""}
-                    alt=""
-                    className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-border"
-                  />
-                ) : (
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[12px] font-black text-primary ring-1 ring-border">
-                    {name[0]}
-                  </span>
-                )}
-                <span className="truncate text-[14px] font-extrabold text-ink">
-                  <RosterMemberName name={name} profileName={studentByName.get(name)?.profileName} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SlotSheet
+        slotKey={openSlot}
+        names={PICKS[openSlot ?? ""] ?? []}
+        isClosed={openSlotClosed}
+        canChange={!openSlotOutOfRange}
+        assignedNames={assignments.filter((a) => slotKeyOf(a) === openSlot).map((a) => a.name)}
+        avatarOf={(name) => studentByName.get(name)?.avatarUrl}
+        renderName={(name) => (
+          <RosterMemberName name={name} profileName={studentByName.get(name)?.profileName} />
+        )}
+        onClose={() => setOpenSlot(null)}
+        onToggleClosed={() => {
+          if (!openSlot) return;
+          setOpenSlot(null);
+          requestApply(new Set([openSlot]));
+        }}
+      />
+
+      <CloseWarning
+        slots={[...(closeWarning ?? [])].flatMap((key) =>
+          !closed.has(key) && PICKS[key]?.length ? [{ key, names: PICKS[key] }] : [],
+        )}
+        fixedNames={assignments
+          .filter((a) => confirmedStudentNames.has(a.name) && closeWarning?.has(slotKeyOf(a)))
+          .map((a) => a.name)}
+        onCancel={() => setCloseWarning(null)}
+        onConfirm={() => {
+          const keys = closeWarning;
+          setCloseWarning(null);
+          if (keys) void applyClosed(keys);
+        }}
+      />
 
       <Dialog open={!!closeImpact} onOpenChange={(open) => !open && setCloseImpact(null)}>
         <DialogContent className="max-w-[520px]">

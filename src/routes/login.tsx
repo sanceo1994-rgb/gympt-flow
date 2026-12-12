@@ -748,14 +748,6 @@ function Login() {
             <h1 className="text-[40px] font-black leading-[1.05]">
               운동은 선생님이,<br /><span className="grad-pink-text">일정은 픽짐피티가.</span>
             </h1>
-            <p className="mt-4 text-white/70 max-w-md">
-              매주 카톡으로 시간 묻지 마세요. 학생은 원하는 시간을 고르고, AI가 최적 시간표를 만들어드려요.
-            </p>
-            <div className="mt-6 flex gap-6 text-[13px] text-white/60">
-              <span><b className="text-white">1,200+</b> 트레이너</span>
-              <span><b className="text-white">12,000+</b> 학생</span>
-              <span><b className="text-white">92%</b> 1순위 매칭</span>
-            </div>
           </div>
         </div>
         </div>

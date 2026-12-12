@@ -15,11 +15,11 @@ import { BUTTON, HEADING, MUTED, PANEL, PIXEL_FONT, StartLink, clamp, smooth, sp
 // 이웃한 구간을 겹쳐서 멈추는 순간 없이 이어지게 한다.
 // 수달의 움직임(particleScene.ts 의 createPoses)과 맞춰져 있다
 type Range = readonly [number, number];
-const HERO: Range = [-0.07, 0.07];
-const CARD: Range = [0.05, 0.29];
-const MEMBER: Range = [0.24, 0.5];
-const TRAINER: Range = [0.49, 0.91];
-const TABLE: Range = [0.87, 1.13];
+const HERO: Range = [-0.051, 0.051];
+const CARD: Range = [0.036, 0.211];
+const MEMBER: Range = [0.175, 0.636];
+const TRAINER: Range = [0.629, 0.935];
+const TABLE: Range = [0.905, 1.095];
 
 const MESSAGE = "이번 주 가능한 시간을 골라주세요.";
 
@@ -71,11 +71,12 @@ export function ParticleHero() {
 
     const update = (progress: number) => {
       // 전체 화면이 카드로 줄었다가 다시 펼쳐진다
-      const framed = smooth(span(progress, 0.01, 0.15)) * (1 - smooth(span(progress, 0.18, 0.33)));
+      const framed =
+        smooth(span(progress, 0.007, 0.109)) * (1 - smooth(span(progress, 0.131, 0.24)));
       track.style.setProperty("--framed", String(framed));
 
       // 첫 문구는 좌우로 갈라지며 사라진다
-      const apart = Math.pow(span(progress, 0, 0.12), 1.5);
+      const apart = Math.pow(span(progress, 0, 0.087), 1.5);
       for (const { element, direction } of halves) {
         element.style.transform = `translateX(${(direction * apart * 110).toFixed(2)}vw)`;
         element.style.visibility = apart === 1 ? "hidden" : "visible";
@@ -83,13 +84,16 @@ export function ParticleHero() {
 
       // 카드 안의 막대와 문장은 스크롤에 맞춰 채워진다
       for (const bar of bars) {
-        bar.style.transform = `scaleY(${smooth(span(progress, 0.09, 0.2)).toFixed(3)})`;
+        bar.style.transform = `scaleY(${smooth(span(progress, 0.065, 0.145)).toFixed(3)})`;
       }
-      typed.textContent = MESSAGE.slice(0, Math.round(span(progress, 0.1, 0.21) * MESSAGE.length));
-      driveMember(span(progress, 0.3, 0.46));
-      driveHow(span(progress, 0.54, 0.84));
+      typed.textContent = MESSAGE.slice(
+        0,
+        Math.round(span(progress, 0.073, 0.153) * MESSAGE.length),
+      );
+      driveMember(span(progress, 0.22, 0.54));
+      driveHow(span(progress, 0.666, 0.884));
 
-      const swap = smooth(span(progress, 0.44, 0.56));
+      const swap = smooth(span(progress, 0.593, 0.68));
       for (const { element, middle, half, depth, sheet } of items) {
         // -1(아래에서 들어옴) → 0(제자리) → 1(위로 나감). 가운데에서도 천천히 흐른다
         const u = Math.max(-1, Math.min(1, (progress - middle) / half));
@@ -154,7 +158,7 @@ export function ParticleHero() {
       {/* 휴대폰 주소창이 접힐 때 장면 아래로 드러나는 띠도 같은 색으로 이어진다 */}
       <div
         ref={trackRef}
-        className="relative h-[1000svh]"
+        className="relative h-[1300svh]"
         style={{
           backgroundColor:
             "color-mix(in srgb, #fff calc(min(1, var(--framed, 0) * 4) * 100%), #F6F0E7)",
@@ -301,7 +305,7 @@ export function ParticleHero() {
           <div
             {...pass(MEMBER)}
             data-sheet="member"
-            className="absolute inset-x-0 bottom-0 rounded-t-[22px] bg-[#F6F0E7] px-5 pb-[72px] pt-5 wide:inset-x-auto wide:bottom-auto wide:rounded-none wide:bg-transparent wide:p-0 wide:right-[6vw] wide:top-[13svh] wide:w-[35vw]"
+            className="absolute inset-x-0 bottom-0 rounded-t-[22px] bg-[#F6F0E7] px-5 pb-[72px] pt-5 wide:inset-x-auto wide:bottom-auto wide:rounded-none wide:bg-transparent wide:p-0 wide:right-[6vw] wide:top-[17svh] wide:w-[35vw]"
           >
             <MemberPick />
           </div>

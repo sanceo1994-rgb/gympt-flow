@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Send,
   Sparkles,
@@ -37,7 +37,9 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { DemoBanner } from "@/components/DemoBanner";
-import { maximizeScheduleAssignments, type MatchingSlot } from "@/lib/maximize-schedule";
+import { CloseWarning, DemandGrid, SlotSheet } from "@/components/schedule/DemandGrid";
+import { maximizeScheduleAssignments } from "@/lib/maximize-schedule";
+import { getWeekDates } from "@/lib/week-dates";
 
 export const Route = createFileRoute("/demo/trainer")({
   head: () => ({
@@ -72,14 +74,6 @@ const DEMO_PICKS: Record<string, string[]> = {
   "토-11": ["정수민", "박서윤", "이도현"],
 };
 
-function heatLevel(n: number) {
-  if (n <= 0) return 0;
-  if (n === 1) return 1;
-  if (n === 2) return 2;
-  if (n === 3) return 3;
-  return 4;
-}
-
 function getWeekLabel(offset: number) {
   const base = new Date();
   const mondayDistance = (base.getDay() + 6) % 7;
@@ -104,11 +98,10 @@ type Student = {
   joinedAt: string;
 };
 
-const DEMO_STUDENTS: Student[] = [
+const DEMO_MEMBERS: Omit<Student, "picks">[] = [
   {
     name: "김지원",
     status: "응답완료",
-    picks: ["월 19시", "월 20시", "수 19시", "금 19시"],
     lastPT: "5.7 (목)",
     remaining: 14,
     total: 30,
@@ -117,7 +110,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "박서윤",
     status: "응답완료",
-    picks: ["화 07시", "수 19시", "금 19시", "금 20시"],
     lastPT: "5.8 (금)",
     remaining: 7,
     total: 20,
@@ -126,7 +118,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "최유나",
     status: "응답완료",
-    picks: ["수 09시", "수 19시", "금 19시", "토 09시"],
     lastPT: "5.6 (수)",
     remaining: 22,
     total: 40,
@@ -135,7 +126,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "정수민",
     status: "응답완료",
-    picks: ["화 07시", "토 09시", "토 11시"],
     lastPT: "5.4 (월)",
     remaining: 3,
     total: 20,
@@ -144,7 +134,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "한승호",
     status: "응답완료",
-    picks: ["월 19시", "월 20시", "수 19시", "금 19시"],
     lastPT: "5.9 (토)",
     remaining: 11,
     total: 24,
@@ -152,8 +141,7 @@ const DEMO_STUDENTS: Student[] = [
   },
   {
     name: "이도현",
-    status: "응답대기",
-    picks: [],
+    status: "응답완료",
     lastPT: "5.2 (토)",
     remaining: 5,
     total: 10,
@@ -162,7 +150,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "김태현",
     status: "응답대기",
-    picks: [],
     lastPT: "5.1 (금)",
     remaining: 9,
     total: 20,
@@ -171,7 +158,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "윤서아",
     status: "응답대기",
-    picks: [],
     lastPT: "4.30 (목)",
     remaining: 4,
     total: 10,
@@ -180,7 +166,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "강민준",
     status: "응답대기",
-    picks: [],
     lastPT: "5.3 (일)",
     remaining: 12,
     total: 24,
@@ -189,7 +174,6 @@ const DEMO_STUDENTS: Student[] = [
   {
     name: "오지훈",
     status: "불가",
-    picks: [],
     lastPT: "5.5 (화)",
     remaining: 8,
     total: 20,
@@ -197,14 +181,14 @@ const DEMO_STUDENTS: Student[] = [
   },
 ];
 
-const DEMO_AI_RESULT = [
-  { day: "월", hour: "19:00", name: "김지원" },
-  { day: "월", hour: "20:00", name: "한승호" },
-  { day: "화", hour: "07:00", name: "박서윤" },
-  { day: "수", hour: "09:00", name: "최유나" },
-  { day: "수", hour: "19:00", name: "이도현" },
-  { day: "금", hour: "20:00", name: "정수민" },
-];
+const DEMO_STUDENTS: Student[] = DEMO_MEMBERS.map((member) => ({
+  ...member,
+  picks: DAYS.flatMap((day) =>
+    HOURS.filter((hour) => DEMO_PICKS[`${day}-${hour}`]?.includes(member.name)).map(
+      (hour) => `${day} ${String(hour).padStart(2, "0")}시`,
+    ),
+  ),
+}));
 
 type ActivityItem =
   | { kind: "edit"; who: string; what: string; when: string }
@@ -251,45 +235,71 @@ function parsePick(s: string): { day: string; hour: number } | null {
 
 type Assignment = { name: string; day: string; hour: number };
 
+/** 한 주의 진행 상황. draft: 요청 전, sent: 응답 받는 중, confirmed: 확정 알림 보냄 */
+type WeekPlan = {
+  stage: "draft" | "sent" | "confirmed";
+  closed: Set<string>;
+  assignments: Assignment[];
+  unassigned: { name: string; reason: string }[];
+  confirmedNames: Set<string>;
+};
+
+/** 닫힌 시간을 빼고 시간표를 짠다. 이미 확정된 수업(fixed)은 그대로 둔다 */
+function planSchedule(closed: Set<string>, fixed: Assignment[]) {
+  const fixedNames = new Set(fixed.map((item) => item.name));
+  const taken = new Set(fixed.map((item) => `${item.day}-${item.hour}`));
+  const { assignments, unassigned } = maximizeScheduleAssignments(
+    DEMO_STUDENTS.filter(
+      (student) => student.status === "응답완료" && !fixedNames.has(student.name),
+    ).map((student) => ({
+      id: student.name,
+      name: student.name,
+      preferredSlotIds: student.picks.flatMap((pick) => {
+        const parsed = parsePick(pick);
+        return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
+      }),
+    })),
+    DAYS.flatMap((day) =>
+      HOURS.map((hour) => {
+        const key = `${day}-${hour}`;
+        return { id: key, day, hour, capacity: 1, isClosed: closed.has(key) || taken.has(key) };
+      }),
+    ),
+  );
+  return {
+    assignments: [
+      ...fixed,
+      ...assignments.map((item) => ({ name: item.studentName, day: item.day, hour: item.hour })),
+    ].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.hour - b.hour),
+    unassigned: unassigned.map((item) => ({ name: item.studentName, reason: item.reason })),
+  };
+}
+
+function initialWeeks(): WeekPlan[] {
+  return WEEK_LABELS.map((_, offset) => {
+    const closed = new Set(HOURS.map((hour) => `일-${hour}`));
+    const plan = planSchedule(closed, []);
+    return {
+      ...plan,
+      closed,
+      stage: offset === 0 ? "confirmed" : offset === 1 ? "sent" : "draft",
+      confirmedNames: new Set(offset === 0 ? plan.assignments.map((item) => item.name) : []),
+    };
+  });
+}
+
 function DemoTrainerSchedule() {
-  const [trainerName, setTrainerName] = useState("");
-  const [dbStudents, setDbStudents] = useState<Student[]>([]);
-  const [dbPicks, setDbPicks] = useState<Record<string, string[]>>({});
-  const [dbAiResult, setDbAiResult] = useState<Array<{ day: string; hour: string; name: string }>>(
-    [],
-  );
-  const [dbUnassigned, setDbUnassigned] = useState<Array<{ name: string; reason: string }>>([]);
-  const [dbActivity, setDbActivity] = useState<ActivityItem[]>([]);
-  const [slotIds, setSlotIds] = useState<Record<string, string>>({});
-  const STUDENTS = dbStudents;
-  const PICKS = dbPicks;
-  const AI_RESULT_INIT = dbAiResult;
-  const AI_UNASSIGNED = dbUnassigned;
-  const ACTIVITY_LOG = dbActivity;
   const [weekOffset, setWeekOffset] = useState(1);
-  const [closed, setClosed] = useState<Set<string>>(
-    new Set([
-      "일-7",
-      "일-8",
-      "일-9",
-      "일-10",
-      "일-11",
-      "일-12",
-      "일-13",
-      "일-14",
-      "일-15",
-      "일-16",
-      "일-17",
-      "일-18",
-      "일-19",
-      "일-20",
-      "일-21",
-      "일-22",
-    ]),
-  );
+  const [weeks, setWeeks] = useState(initialWeeks);
+  const { stage, closed, assignments, unassigned: AI_UNASSIGNED, confirmedNames } = weeks[weekOffset];
+  const updateWeek = (offset: number, change: (week: WeekPlan) => Partial<WeekPlan>) =>
+    setWeeks((previous) =>
+      previous.map((week, i) => (i === offset ? { ...week, ...change(week) } : week)),
+    );
+  const weekDates = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
+  const todayIndex = weekOffset === 0 ? (new Date().getDay() + 6) % 7 : -1;
   const [editing, setEditing] = useState<Student | null>(null);
   const [activeName, setActiveName] = useState<string | null>(null);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [pendingMove, setPendingMove] = useState<{ day: string; hour: number } | null>(null);
   const [sendToast, setSendToast] = useState<string | null>(null);
   const [notifyConfirm, setNotifyConfirm] = useState<{
@@ -301,65 +311,27 @@ function DemoTrainerSchedule() {
   // Right-side panel for "요청 보내기" / "확정 알림"
   const [panel, setPanel] = useState<null | "invite" | "confirm">(null);
   const [panelWeek, setPanelWeek] = useState(1);
-  const [panelSelected, setPanelSelected] = useState<Set<string>>(new Set());
+  const [panelSelected, setPanelSelected] = useState<Set<string>>(
+    () => new Set(DEMO_STUDENTS.map((student) => student.name)),
+  );
 
   // Pending-close cells for floating confirm bar
   const [pendingClose, setPendingClose] = useState<Set<string>>(new Set());
+  const [closeEditMode, setCloseEditMode] = useState(false);
+  const [openSlot, setOpenSlot] = useState<string | null>(null);
+  const [closeWarning, setCloseWarning] = useState<Set<string> | null>(null);
+  const editable = stage === "draft" || closeEditMode;
+  const changeWeek = (offset: number) => {
+    setWeekOffset(Math.min(WEEK_LABELS.length - 1, Math.max(0, offset)));
+    setPendingClose(new Set());
+    setCloseEditMode(false);
+  };
 
   // Memo panel state
   const [memoFor, setMemoFor] = useState<{ name: string; sessionNo: number } | null>(null);
   const [memoGroup, setMemoGroup] = useState<string | null>(null);
   const [memoExercises, setMemoExercises] = useState<Set<string>>(new Set());
   const [memoText, setMemoText] = useState("");
-
-  // Demo page: no auth, no Supabase. Seed everything synchronously from the
-  // hardcoded dummy data below, but still run it through the real AI matching
-  // algorithm so the "AI 추천 결과" panel behaves identically to production.
-  useEffect(() => {
-    setTrainerName("김트레이너");
-
-    const ids: Record<string, string> = {};
-    for (let day = 0; day < 7; day++) {
-      for (const hour of HOURS) ids[`${DAYS[day]}-${hour}`] = `${DAYS[day]}-${hour}`;
-    }
-    setSlotIds(ids);
-
-    const matchingSlots: MatchingSlot[] = DAYS.flatMap((day) =>
-      HOURS.map((hour) => ({
-        id: `${day}-${hour}`,
-        day,
-        hour,
-        capacity: 1,
-        isClosed: closed.has(`${day}-${hour}`),
-      })),
-    );
-    const matching = maximizeScheduleAssignments(
-      DEMO_STUDENTS.filter((student) => student.status === "응답완료").map((student) => ({
-        id: student.name,
-        name: student.name,
-        preferredSlotIds: student.picks.flatMap((pick) => {
-          const parsed = parsePick(pick);
-          return parsed ? [`${parsed.day}-${parsed.hour}`] : [];
-        }),
-      })),
-      matchingSlots,
-    );
-    const result = matching.assignments.map((assignment) => ({
-      day: assignment.day,
-      hour: `${String(assignment.hour).padStart(2, "0")}:00`,
-      name: assignment.studentName,
-    }));
-
-    setDbStudents(DEMO_STUDENTS);
-    setDbPicks(DEMO_PICKS);
-    setDbAiResult(result);
-    setDbUnassigned(matching.unassigned.map((student) => ({ name: student.studentName, reason: student.reason })));
-    setAssignments(result.map((item) => ({ name: item.name, day: item.day, hour: parseInt(item.hour, 10) })));
-    setPanelSelected(new Set(DEMO_STUDENTS.map((student) => student.name)));
-    setDbActivity(DEMO_ACTIVITY);
-    // weekOffset intentionally omitted: the demo always shows the same dummy week.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const resetMemo = () => {
     setMemoFor(null);
@@ -388,7 +360,7 @@ function DemoTrainerSchedule() {
   // Activity feed pagination
   const ACT_PAGE = 4;
   const [actPage, setActPage] = useState(0);
-  const actMaxPage = Math.max(0, Math.ceil(ACTIVITY_LOG.length / ACT_PAGE) - 1);
+  const actMaxPage = Math.max(0, Math.ceil(DEMO_ACTIVITY.length / ACT_PAGE) - 1);
 
   const fireToast = (t: string) => {
     setSendToast(t);
@@ -434,41 +406,48 @@ function DemoTrainerSchedule() {
     });
   };
 
-  const applyPending = async () => {
-    // Count from a plain read of `closed`/`pendingClose` rather than inside the
-    // setClosed updater — React may invoke that updater more than once (e.g.
-    // StrictMode), which silently double-counted toClose/toOpen while the
-    // resulting Set itself stayed correct, so only the toast number was wrong.
-    let toClose = 0,
-      toOpen = 0;
-    pendingClose.forEach((k) => {
-      if (closed.has(k)) toOpen++;
-      else toClose++;
-    });
+  // 닫으려는 칸 중에 회원이 고른 칸이 있으면 먼저 물어본다.
+  const requestApply = (keys: Set<string>) => {
+    if ([...keys].some((key) => !closed.has(key) && DEMO_PICKS[key]?.length)) setCloseWarning(keys);
+    else applyClosed(keys);
+  };
 
-    setClosed((prev) => {
-      const n = new Set(prev);
-      pendingClose.forEach((k) => {
-        if (n.has(k)) n.delete(k);
-        else n.add(k);
-      });
-      return n;
-    });
+  // 체험 화면이라 저장하지 않는다. 고른 사람 기록(DEMO_PICKS)은 그대로 두고 시간표만 다시 짠다.
+  const applyClosed = (keys: Set<string>) => {
+    const next = new Set(closed);
+    let toClose = 0;
+    let toOpen = 0;
+    for (const key of keys) {
+      if (next.delete(key)) toOpen++;
+      else {
+        next.add(key);
+        toClose++;
+      }
+    }
+    updateWeek(weekOffset, (week) => ({
+      closed: next,
+      ...planSchedule(
+        next,
+        week.assignments.filter((item) => week.confirmedNames.has(item.name)),
+      ),
+    }));
     setPendingClose(new Set());
-    // Demo page — visually identical interaction, but nothing is persisted.
-    const parts: string[] = [];
-    if (toClose) parts.push(`${toClose}개 시간을 닫았어요`);
-    if (toOpen) parts.push(`${toOpen}개 시간을 다시 열었어요`);
-    fireToast((parts.join(" · ") || "변경사항 저장됨") + " (체험 모드 · 실제로 저장되지는 않아요)");
+    setCloseEditMode(false);
+    const parts = [
+      toClose && `${toClose}개 시간을 닫았어요`,
+      toOpen && `${toOpen}개 시간을 다시 열었어요`,
+      [...keys].some((key) => DEMO_PICKS[key]?.length) && "시간표를 다시 짰어요",
+    ].filter(Boolean);
+    fireToast(parts.join(" · "));
   };
 
   const stats = useMemo(() => {
-    const total = STUDENTS.length;
-    const responded = STUDENTS.filter((s) => s.status !== "응답대기").length;
-    const unavailable = STUDENTS.filter((s) => s.status === "불가").length;
-    const assignable = AI_RESULT_INIT.length;
+    const total = DEMO_STUDENTS.length;
+    const responded = DEMO_STUDENTS.filter((s) => s.status !== "응답대기").length;
+    const unavailable = DEMO_STUDENTS.filter((s) => s.status === "불가").length;
+    const assignable = assignments.length;
     return { total, responded, unavailable, assignable };
-  }, [STUDENTS, AI_RESULT_INIT]);
+  }, [assignments]);
 
   const togglePanelStudent = (name: string) => {
     setPanelSelected((p) => {
@@ -479,29 +458,50 @@ function DemoTrainerSchedule() {
     });
   };
 
+  // 실제 화면처럼, 배정됐지만 아직 확정하지 않은 회원만 확정 대상이다.
+  const unconfirmedIn = (offset: number) =>
+    weeks[offset].assignments
+      .filter((item) => !weeks[offset].confirmedNames.has(item.name))
+      .map((item) => item.name);
+  const unconfirmedNames = unconfirmedIn(weekOffset);
+  const panelStudents =
+    panel === "confirm"
+      ? DEMO_STUDENTS.filter((s) => unconfirmedIn(panelWeek).includes(s.name))
+      : DEMO_STUDENTS;
+  const openConfirm = () => {
+    setPanel("confirm");
+    setPanelWeek(weekOffset);
+    setPanelSelected(new Set(unconfirmedNames));
+  };
+
   const sendPanel = () => {
     const count = panelSelected.size;
-    const all = count === STUDENTS.length;
+    const all = count === panelStudents.length;
     if (panel === "invite") {
+      updateWeek(panelWeek, (week) => (week.stage === "draft" ? { stage: "sent" } : {}));
       fireToast(
         all
           ? `전원에게 ${WEEK_LABELS[panelWeek]} 응답 요청 발송 ✓`
           : `${count}명에게 ${WEEK_LABELS[panelWeek]} 응답 요청 발송 ✓`,
       );
     } else {
-      fireToast(all ? `전원에게 확정 알림 발송 ✓` : `${count}명에게 확정 알림 발송 ✓`);
+      updateWeek(panelWeek, (week) => ({
+        stage: "confirmed",
+        confirmedNames: new Set([...week.confirmedNames, ...panelSelected]),
+      }));
+      fireToast(`${count}명 일정 확정 · 약 ${count * 15}분을 절약했어요`);
     }
+    changeWeek(panelWeek);
     setPanel(null);
   };
 
-  const pendingResponders = STUDENTS.filter((s) => s.status === "응답대기");
+  const pendingResponders = DEMO_STUDENTS.filter((s) => s.status === "응답대기");
   const halfPending = pendingResponders;
-  const respondedCount = STUDENTS.filter((student) => student.status === "응답완료").length;
+  const respondedCount = DEMO_STUDENTS.filter((student) => student.status === "응답완료").length;
   const assignmentRate =
-    respondedCount > 0 ? Math.round((AI_RESULT_INIT.length / respondedCount) * 100) : 0;
+    respondedCount > 0 ? Math.round((assignments.length / respondedCount) * 100) : 0;
 
-  const activitySlice = ACTIVITY_LOG.slice(actPage * ACT_PAGE, actPage * ACT_PAGE + ACT_PAGE);
-  const displayTrainerName = trainerName || "담당";
+  const activitySlice = DEMO_ACTIVITY.slice(actPage * ACT_PAGE, actPage * ACT_PAGE + ACT_PAGE);
 
   return (
     <AppShell>
@@ -513,7 +513,7 @@ function DemoTrainerSchedule() {
             트레이너 일정 조율
           </p>
           <h1 className="mt-1.5 text-[26px] sm:text-[30px] font-black text-ink leading-[1.15] tracking-tight">
-            {displayTrainerName} 트레이너님!
+            김트레이너 트레이너님!
             <br />
             저희가 시간을 조율해드릴게요
           </h1>
@@ -547,7 +547,7 @@ function DemoTrainerSchedule() {
       {/* Week selector */}
       <div className="mt-6 flex items-center justify-between rounded-2xl bg-surface-muted border border-border px-3 py-2">
         <button
-          onClick={() => setWeekOffset((o) => Math.max(0, o - 1))}
+          onClick={() => changeWeek(weekOffset - 1)}
           disabled={weekOffset <= 0}
           className="h-9 w-9 rounded-xl grid place-items-center text-ink-soft hover:bg-white disabled:opacity-30"
         >
@@ -559,7 +559,7 @@ function DemoTrainerSchedule() {
             return (
               <button
                 key={o}
-                onClick={() => setWeekOffset(o)}
+                onClick={() => changeWeek(o)}
                 className={`shrink-0 h-9 px-3.5 rounded-xl text-[12px] font-bold transition ${
                   active ? "bg-ink text-white" : "text-ink-soft hover:bg-white"
                 }`}
@@ -570,7 +570,7 @@ function DemoTrainerSchedule() {
           })}
         </div>
         <button
-          onClick={() => setWeekOffset((o) => Math.min(4, o + 1))}
+          onClick={() => changeWeek(weekOffset + 1)}
           disabled={weekOffset >= 4}
           className="h-9 w-9 rounded-xl grid place-items-center text-ink-soft hover:bg-white disabled:opacity-30"
         >
@@ -724,28 +724,16 @@ function DemoTrainerSchedule() {
         <div className="relative flex items-start justify-between gap-3 flex-wrap">
           <div>
             <span className="chip bg-white/10 text-white">
-              <Sparkles className="h-3 w-3" /> AI 최적 시간표
+              <Sparkles className="h-3 w-3" /> 픽짐피티 추천 최적 시간표
             </span>
             <h3 className="mt-2 text-[20px] sm:text-[22px] font-black leading-tight">
               학생 {respondedCount}명 중{" "}
-              <span className="text-primary">{AI_RESULT_INIT.length}명 자동 배정</span>
+              <span className="text-primary">{assignments.length}명 자동 배정</span>
               <span className="text-white/60 font-bold text-[14px]">
                 {" "}
                 · 배정률 {assignmentRate}%
               </span>
             </h3>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setPanel("confirm");
-                setPanelWeek(weekOffset);
-                setPanelSelected(new Set(STUDENTS.map((s) => s.name)));
-              }}
-              className="h-9 px-3.5 rounded-full bg-primary text-white text-[12px] font-bold inline-flex items-center gap-1"
-            >
-              <Check className="h-3.5 w-3.5" /> 확정 알림
-            </button>
           </div>
         </div>
 
@@ -778,7 +766,7 @@ function DemoTrainerSchedule() {
         )}
 
         <div className="relative mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {AI_RESULT_INIT.map((r, i) => (
+          {assignments.map((r, i) => (
             <div
               key={i}
               className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 flex items-center justify-between"
@@ -787,7 +775,7 @@ function DemoTrainerSchedule() {
                 <p className="text-[10px] font-bold uppercase tracking-wider text-white/50">
                   {r.day}요일
                 </p>
-                <p className="text-[15px] font-black tabular-nums">{r.hour}</p>
+                <p className="text-[15px] font-black tabular-nums">{String(r.hour).padStart(2, "0")}:00</p>
               </div>
               <span className="inline-flex items-center px-2.5 h-7 rounded-full bg-primary/20 text-white text-[14px] font-extrabold ring-1 ring-primary/40">
                 {r.name}
@@ -797,7 +785,7 @@ function DemoTrainerSchedule() {
         </div>
 
         <div className="relative mt-3 rounded-xl border border-white/10 overflow-hidden bg-white/[0.03]">
-          <div className="grid grid-cols-[36px_repeat(7,1fr)] bg-white/5 border-b border-white/10">
+          <div className="grid grid-cols-[30px_repeat(7,minmax(0,1fr))] sm:grid-cols-[36px_repeat(7,minmax(0,1fr))] bg-white/5 border-b border-white/10">
             <div className="p-1.5 text-[10px] text-white/50 font-bold text-center">시간</div>
             {DAYS.map((d) => (
               <div key={d} className="p-1.5 text-center text-[11px] font-extrabold text-white/90">
@@ -805,7 +793,7 @@ function DemoTrainerSchedule() {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-[36px_repeat(7,1fr)]">
+          <div className="grid grid-cols-[30px_repeat(7,minmax(0,1fr))] sm:grid-cols-[36px_repeat(7,minmax(0,1fr))]">
             {HOURS.map((h) => {
               const hasAny = DAYS.some((d) => assignments.some((a) => a.day === d && a.hour === h));
               if (!hasAny) return null;
@@ -822,7 +810,7 @@ function DemoTrainerSchedule() {
                         className="h-9 border-b border-l border-white/10 grid place-items-center text-[10px] font-extrabold"
                       >
                         {a ? (
-                          <span className="inline-flex h-7 items-center whitespace-nowrap rounded-full bg-primary/20 px-2.5 text-[14px] font-extrabold text-white ring-1 ring-primary/40">
+                          <span className="max-w-full truncate rounded-full bg-primary/20 px-1 py-0.5 text-[10.5px] font-extrabold text-white ring-1 ring-primary/40 sm:px-2.5 sm:py-1 sm:text-[13px]">
                             {a.name}
                           </span>
                         ) : null}
@@ -837,103 +825,51 @@ function DemoTrainerSchedule() {
       </div>
 
       {/* SECTION 1 — Calendar */}
-      <section className="mt-8">
+      <section id="schedule-demand-grid" className="mt-8">
         <SectionHeader
           index="01"
           title="학생 선택 현황 + 안되는 시간 닫기"
-          subtitle="셀 클릭으로 닫기/열기를 표시한 뒤, 하단 ‘시간 막기’ 버튼으로 확정해요."
+          subtitle={
+            editable
+              ? "닫을 칸을 고른 뒤 하단에서 저장하세요."
+              : "칸을 누르면 고른 회원 전체를 보고, 그 시간을 닫거나 다시 열 수 있어요."
+          }
         />
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-soft">
-          <div className="flex items-center gap-2">
-            <span>0명</span>
-            <span className="h-3 w-5 rounded-sm border border-border heat-0" />
-            <span className="h-3 w-5 rounded-sm heat-1" />
-            <span className="h-3 w-5 rounded-sm heat-2" />
-            <span className="h-3 w-5 rounded-sm heat-3" />
-            <span className="h-3 w-5 rounded-sm heat-4" />
-            <span>4+ 명</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="h-3 w-3" /> 닫힌 시간
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] font-semibold text-ink/60">
+          <span className="inline-flex items-center gap-2">
+            비어 있음
+            <span className="flex gap-1" aria-hidden>
+              <span className="h-3.5 w-3.5 rounded-[4px] bg-[#f4f4f6]" />
+              <span className="heat-1 h-3.5 w-3.5 rounded-[4px]" />
+              <span className="heat-2 h-3.5 w-3.5 rounded-[4px]" />
+              <span className="heat-3 h-3.5 w-3.5 rounded-[4px]" />
+              <span className="heat-4 h-3.5 w-3.5 rounded-[4px]" />
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-sm bg-primary/40 ring-1 ring-primary" /> 변경 대기
+            많이 고름
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="grid h-3.5 w-3.5 place-items-center rounded-[4px] border border-dashed border-ink/25 bg-white">
+              <Lock className="h-2 w-2 text-ink/40" />
             </span>
-          </div>
+            닫힌 시간
+          </span>
         </div>
 
-        <div
-          className={`mt-3 rounded-2xl border border-border overflow-hidden ${pendingClose.size > 0 ? "pb-28" : ""}`}
-        >
-          <div className="grid grid-cols-[44px_repeat(7,1fr)] bg-surface-muted border-b border-border">
-            <div className="p-2 text-[10px] text-muted-foreground font-bold text-center">시간</div>
-            {DAYS.map((d) => (
-              <button
-                key={d}
-                onClick={() => closeDay(d)}
-                className="p-2 text-center text-[13px] font-extrabold text-ink hover:bg-white transition"
-                title="이 요일 전체 닫기/열기 토글"
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-[44px_repeat(7,1fr)]">
-            {HOURS.map((h) => (
-              <React.Fragment key={h}>
-                <button
-                  onClick={() => closeHour(h)}
-                  className="border-b border-border bg-surface-muted/60 grid place-items-center text-[10px] font-bold text-muted-foreground tabular-nums hover:bg-white transition"
-                  title="이 시간 전체 닫기/열기 토글"
-                >
-                  {String(h).padStart(2, "0")}
-                </button>
-                {DAYS.map((d) => {
-                  const key = `${d}-${h}`;
-                  const picks = PICKS[key] ?? [];
-                  const isClosed = closed.has(key);
-                  const isPending = pendingClose.has(key);
-                  const lvl = heatLevel(picks.length);
-                  const willBeClosed = isClosed !== isPending; // XOR
-                  return (
-                    <button
-                      key={key}
-                      onClick={() => toggleCellPending(key)}
-                      title={picks.length ? picks.join(", ") : "선택한 학생 없음"}
-                      className={`relative min-h-[56px] overflow-hidden border-b border-l border-border transition group
-                        ${willBeClosed && !isPending ? "bg-muted text-muted-foreground/50" : ""}
-                        ${!willBeClosed ? `heat-${lvl}` : ""}
-                        ${isPending ? "ring-2 ring-ink-soft/60 ring-inset bg-ink-soft/10" : ""}
-                        hover:ring-2 hover:ring-ink/40 hover:ring-inset
-                      `}
-                    >
-                      {willBeClosed && !isPending ? (
-                        <Lock className="absolute inset-0 m-auto h-3.5 w-3.5" />
-                      ) : picks.length > 0 ? (
-                        <span className="absolute inset-0 flex flex-wrap content-center items-center justify-center gap-1 p-1">
-                          {picks.map((name) => (
-                            <span
-                              key={name}
-                              className={`inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-[12px] font-extrabold leading-tight ${lvl >= 4 ? "border-white/40 bg-white/20 text-white" : "border-black/10 bg-white/80 text-ink"}`}
-                            >
-                              {name}
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                      {isPending && (
-                        <span className="absolute top-1 right-1 h-4 px-1 rounded bg-ink-soft text-white text-[8px] font-extrabold grid place-items-center">
-                          {isClosed ? "열기" : "닫기"}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </React.Fragment>
-            ))}
-          </div>
+        <div className={`-mx-3 mt-5 sm:mx-0 ${pendingClose.size > 0 ? "pb-28" : ""}`}>
+          <DemandGrid
+            hours={HOURS}
+            weekDates={weekDates}
+            todayIndex={todayIndex}
+            picks={DEMO_PICKS}
+            closed={closed}
+            pending={pendingClose}
+            editable={editable}
+            onToggle={toggleCellPending}
+            onOpen={setOpenSlot}
+            onToggleDay={closeDay}
+            onToggleHour={closeHour}
+          />
         </div>
       </section>
 
@@ -963,7 +899,7 @@ function DemoTrainerSchedule() {
               </tr>
             </thead>
             <tbody>
-              {STUDENTS.map((s) => (
+              {DEMO_STUDENTS.map((s) => (
                 <tr key={s.name} className="border-t border-border align-middle">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
@@ -1034,7 +970,7 @@ function DemoTrainerSchedule() {
 
         {/* Mobile card list */}
         <div className="mt-4 grid gap-2 md:hidden">
-          {STUDENTS.map((s) => (
+          {DEMO_STUDENTS.map((s) => (
             <div key={s.name} className="rounded-xl border border-border bg-white p-3">
               <div className="flex items-start gap-2.5">
                 <div className="h-9 w-9 rounded-full bg-surface-muted grid place-items-center font-black text-[12px] text-ink shrink-0">
@@ -1106,7 +1042,7 @@ function DemoTrainerSchedule() {
               <Pencil className="h-3 w-3" /> 일정 조정
             </span>
             <SheetTitle className="text-[20px] font-black leading-tight">
-              AI 최적 시간표 · 수동 조정
+              추천 시간표 · 수동 조정
             </SheetTitle>
             <SheetDescription>
               배정된 회원을 클릭한 뒤, 옮기고 싶은 칸을 누르세요.{" "}
@@ -1116,7 +1052,7 @@ function DemoTrainerSchedule() {
 
           <div className="mt-5 space-y-4">
             {(() => {
-              const active = STUDENTS.find((s) => s.name === activeName);
+              const active = DEMO_STUDENTS.find((s) => s.name === activeName);
               const wishSet = new Set(
                 (active?.picks ?? [])
                   .map(parsePick)
@@ -1246,16 +1182,19 @@ function DemoTrainerSchedule() {
             <button
               onClick={() => {
                 if (!activeName || !pendingMove) return;
-                setAssignments((prev) => {
-                  const filtered = prev.filter(
+                updateWeek(weekOffset, (week) => {
+                  const filtered = week.assignments.filter(
                     (a) =>
                       a.name !== activeName &&
                       !(a.day === pendingMove.day && a.hour === pendingMove.hour),
                   );
-                  return [
-                    ...filtered,
-                    { name: activeName, day: pendingMove.day, hour: pendingMove.hour },
-                  ];
+                  return {
+                    assignments: [
+                      ...filtered,
+                      { name: activeName, day: pendingMove.day, hour: pendingMove.hour },
+                    ],
+                    unassigned: week.unassigned.filter((item) => item.name !== activeName),
+                  };
                 });
                 setPendingMove(null);
               }}
@@ -1384,7 +1323,10 @@ function DemoTrainerSchedule() {
               {[0, 1, 2, 3, 4].map((o) => (
                 <button
                   key={o}
-                  onClick={() => setPanelWeek(o)}
+                  onClick={() => {
+                    setPanelWeek(o);
+                    if (panel === "confirm") setPanelSelected(new Set(unconfirmedIn(o)));
+                  }}
                   className={`h-9 px-3 rounded-full text-[12px] font-bold transition ${panelWeek === o ? "bg-ink text-white" : "bg-muted text-ink-soft hover:bg-ink/10"}`}
                 >
                   {WEEK_LABELS[o]}
@@ -1396,11 +1338,11 @@ function DemoTrainerSchedule() {
           <div className="mt-5">
             <div className="flex items-center justify-between mb-2">
               <p className="text-[11px] font-extrabold uppercase text-ink-soft tracking-wider">
-                대상 회원 ({panelSelected.size}/{STUDENTS.length})
+                대상 회원 ({panelSelected.size}/{panelStudents.length})
               </p>
               <div className="flex gap-1">
                 <button
-                  onClick={() => setPanelSelected(new Set(STUDENTS.map((s) => s.name)))}
+                  onClick={() => setPanelSelected(new Set(panelStudents.map((s) => s.name)))}
                   className="text-[11px] font-bold text-primary hover:underline"
                 >
                   전체 선택
@@ -1415,7 +1357,7 @@ function DemoTrainerSchedule() {
               </div>
             </div>
             <ul className="rounded-xl border border-border divide-y divide-border max-h-[40vh] overflow-y-auto">
-              {STUDENTS.map((s) => {
+              {panelStudents.map((s) => {
                 const checked = panelSelected.has(s.name);
                 return (
                   <li key={s.name}>
@@ -1457,7 +1399,7 @@ function DemoTrainerSchedule() {
               <Send className="h-4 w-4" />
               {panelSelected.size === 0
                 ? "회원을 선택해주세요"
-                : panelSelected.size === STUDENTS.length
+                : panelSelected.size === panelStudents.length
                   ? `전원에게 ${panel === "invite" ? "요청" : "확정 알림"} 보내기`
                   : `${panelSelected.size}명에게 ${panel === "invite" ? "요청" : "확정 알림"} 보내기`}
             </button>
@@ -1471,8 +1413,8 @@ function DemoTrainerSchedule() {
           Demo-only: each week shows a different stage of the real flow (확정 / 진행 중 / 요청 보내기)
           so visitors can see all three without needing real data. */}
       {pendingClose.size === 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(720px,calc(100vw-24px))]">
-          {weekOffset === 0 ? (
+        <div data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(720px,calc(100vw-24px))]">
+          {stage === "confirmed" ? (
             <div
               className="flex flex-wrap items-center gap-[14px] rounded-[18px] px-[18px] py-[15px]"
               style={{ background: "#0e6b46", border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 16px 40px -22px rgba(8,52,34,.7)" }}
@@ -1483,7 +1425,9 @@ function DemoTrainerSchedule() {
                 </svg>
               </span>
               <p className="min-w-[160px] flex-1 text-[16px] font-bold leading-tight tracking-tight text-white">
-                {WEEK_LABELS[weekOffset]} 일정 확정이 완료됐어요
+                {unconfirmedNames.length > 0
+                  ? `${unconfirmedNames.length}명을 더 확정할 수 있어요`
+                  : `${WEEK_LABELS[weekOffset]} 일정 확정이 완료됐어요`}
               </p>
               <div className="flex flex-wrap justify-end gap-1.5 sm:gap-2">
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-[9px] pl-1 pr-2.5 text-[11.5px] font-semibold tracking-tight sm:h-[34px] sm:gap-2 sm:rounded-[11px] sm:pl-1.5 sm:pr-3.5 sm:text-[13px]" style={{ background: "rgba(255,255,255,.13)", color: "rgba(255,255,255,.92)" }}>
@@ -1493,20 +1437,28 @@ function DemoTrainerSchedule() {
                 </span>
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-[9px] pl-1 pr-2.5 text-[11.5px] font-semibold tracking-tight sm:h-[34px] sm:gap-2 sm:rounded-[11px] sm:pl-1.5 sm:pr-3.5 sm:text-[13px]" style={{ background: "rgba(255,255,255,.13)", color: "rgba(255,255,255,.92)" }}>
                   <ToastCalendarIcon compact />
-                  {AI_RESULT_INIT.length}명 확정
+                  {confirmedNames.size}명 확정
                 </span>
                 <span className="inline-flex h-[30px] items-center gap-1.5 rounded-[9px] pl-1 pr-2.5 text-[11.5px] font-bold tracking-tight text-white sm:h-[34px] sm:gap-2 sm:rounded-[11px] sm:pl-1.5 sm:pr-3.5 sm:text-[13px]">
                   <ToastClockIcon compact />
                   <span className="hidden sm:inline">약&nbsp;</span>
-                  {AI_RESULT_INIT.length * 15}분 절약
+                  {confirmedNames.size * 15}분 절약
                 </span>
               </div>
+              {unconfirmedNames.length > 0 && (
+                <button
+                  onClick={openConfirm}
+                  className="inline-flex h-[42px] basis-full items-center justify-center gap-1.5 rounded-xl bg-white px-4 text-[14px] font-bold text-[#0e6b46]"
+                >
+                  <Check className="h-3.5 w-3.5" /> {unconfirmedNames.length}명 추가 확정
+                </button>
+              )}
               <p className="hidden basis-full pl-[54px] text-[12.5px] font-medium leading-[1.5] tracking-tight sm:block" style={{ color: "rgba(255,255,255,.62)" }}>
                 확정 후 새롭게 변경된 사항은 ‘02 학생 응답’에서 수동 일정 조정 후 개별 통지로
                 직접 안내해주세요.
               </p>
             </div>
-          ) : weekOffset === 1 ? (
+          ) : stage === "sent" ? (
             <div
               className="flex flex-wrap items-center gap-[14px] rounded-[18px] px-4 py-[15px]"
               style={{ background: "#b46213", border: "1px solid rgba(255,255,255,.14)", boxShadow: "0 16px 42px -20px rgba(120,66,8,.7)" }}
@@ -1522,38 +1474,51 @@ function DemoTrainerSchedule() {
                   </span>
                 </span>
                 <p className="mt-[7px] text-[14.5px] font-bold leading-tight tracking-tight text-white sm:text-[16px]">
-                  <span className="sm:hidden">{WEEK_LABELS[weekOffset]} 응답 현황 · {STUDENTS.length}명 발송됨</span>
+                  <span className="sm:hidden">{WEEK_LABELS[weekOffset]} 응답 현황 · {DEMO_STUDENTS.length}명 발송됨</span>
                   <span className="hidden sm:inline">
-                    {WEEK_LABELS[weekOffset]} 응답 현황 · {STUDENTS.length}명에게 알림 발송됨
+                    {WEEK_LABELS[weekOffset]} 응답 현황 · {DEMO_STUDENTS.length}명에게 알림 발송됨
                   </span>
                 </p>
                 <p className="mt-1 text-[11.5px] font-medium leading-[1.45] tracking-tight tabular-nums sm:text-[12.5px] sm:leading-[1.5]" style={{ color: "rgba(255,255,255,.72)" }}>
                   <span className="sm:hidden">
-                    {STUDENTS.filter((s) => s.status !== "응답대기").length}명 선택 · {AI_RESULT_INIT.length}명 배정 ·{" "}
+                    {DEMO_STUDENTS.filter((s) => s.status !== "응답대기").length}명 선택 · {assignments.length}명 배정 ·{" "}
                     <span className="font-bold" style={{ color: "#ffdf9e" }}>
                       {pendingResponders.length}명 대기
                     </span>
                   </span>
                   <span className="hidden sm:inline">
-                    {STUDENTS.filter((s) => s.status !== "응답대기").length}명 시간 선택 완료 ·{" "}
-                    {AI_RESULT_INIT.length}명 자동 배정됨 ·{" "}
+                    {DEMO_STUDENTS.filter((s) => s.status !== "응답대기").length}명 시간 선택 완료 ·{" "}
+                    {assignments.length}명 자동 배정됨 ·{" "}
                     <span className="font-bold" style={{ color: "#ffdf9e" }}>
                       {pendingResponders.length}명 응답 대기
                     </span>
                   </span>
                 </p>
               </div>
-              <button
-                onClick={() => {
-                  setPanel("confirm");
-                  setPanelWeek(weekOffset);
-                  setPanelSelected(new Set(STUDENTS.map((s) => s.name)));
-                }}
-                className="inline-flex h-[42px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-[18px] text-[14px] font-bold sm:w-auto"
-                style={{ color: "#b46213" }}
-              >
-                <Check className="h-3.5 w-3.5" /> 확정 알림 보내기
-              </button>
+              <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+                <button
+                  onClick={() => {
+                    setPendingClose(new Set());
+                    setCloseEditMode(!closeEditMode);
+                    if (!closeEditMode) {
+                      document
+                        .getElementById("schedule-demand-grid")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                  }}
+                  className="inline-flex h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-[14px] font-bold text-white"
+                  style={{ background: "rgba(255,255,255,.16)" }}
+                >
+                  <Lock className="h-3.5 w-3.5" /> {closeEditMode ? "막기 종료" : "시간 막기"}
+                </button>
+                <button
+                  onClick={openConfirm}
+                  className="inline-flex h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-[18px] text-[14px] font-bold"
+                  style={{ color: "#b46213" }}
+                >
+                  <Check className="h-3.5 w-3.5" /> 확정 알림 보내기
+                </button>
+              </div>
             </div>
           ) : (
             <div
@@ -1620,7 +1585,7 @@ function DemoTrainerSchedule() {
                 setInviteIntent(false);
                 setPanel("invite");
                 setPanelWeek(weekOffset);
-                setPanelSelected(new Set(STUDENTS.map((s) => s.name)));
+                setPanelSelected(new Set(DEMO_STUDENTS.map((s) => s.name)));
               }}
               className="h-10 px-4 rounded-full bg-primary text-white text-[12px] font-extrabold inline-flex items-center gap-1.5"
             >
@@ -1632,7 +1597,7 @@ function DemoTrainerSchedule() {
 
       {/* Floating bar for pending close changes */}
       {pendingClose.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
+        <div data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
           <div className="rounded-2xl bg-ink text-white shadow-pink p-3 flex items-center gap-2.5">
             <span className="h-11 w-11 rounded-xl bg-primary/20 text-primary grid place-items-center shrink-0">
               <Lock className="h-4 w-4" />
@@ -1650,7 +1615,7 @@ function DemoTrainerSchedule() {
               <X className="h-3.5 w-3.5" /> 취소
             </button>
             <button
-              onClick={applyPending}
+              onClick={() => requestApply(pendingClose)}
               className="h-11 px-4 rounded-xl bg-primary text-white text-[13px] font-bold inline-flex items-center gap-1 shrink-0 hover:brightness-110"
             >
               <Check className="h-4 w-4" /> 시간 막기
@@ -1658,6 +1623,37 @@ function DemoTrainerSchedule() {
           </div>
         </div>
       )}
+
+      <SlotSheet
+        slotKey={openSlot}
+        names={DEMO_PICKS[openSlot ?? ""] ?? []}
+        isClosed={closed.has(openSlot ?? "")}
+        canChange
+        assignedNames={assignments
+          .filter((a) => `${a.day}-${a.hour}` === openSlot)
+          .map((a) => a.name)}
+        onClose={() => setOpenSlot(null)}
+        onToggleClosed={() => {
+          if (!openSlot) return;
+          setOpenSlot(null);
+          requestApply(new Set([openSlot]));
+        }}
+      />
+
+      <CloseWarning
+        slots={[...(closeWarning ?? [])].flatMap((key) =>
+          !closed.has(key) && DEMO_PICKS[key]?.length ? [{ key, names: DEMO_PICKS[key] }] : [],
+        )}
+        fixedNames={assignments
+          .filter((a) => confirmedNames.has(a.name) && closeWarning?.has(`${a.day}-${a.hour}`))
+          .map((a) => a.name)}
+        onCancel={() => setCloseWarning(null)}
+        onConfirm={() => {
+          const keys = closeWarning;
+          setCloseWarning(null);
+          if (keys) applyClosed(keys);
+        }}
+      />
 
       {/* Notify confirmation */}
       <Dialog open={!!notifyConfirm} onOpenChange={(v) => !v && setNotifyConfirm(null)}>

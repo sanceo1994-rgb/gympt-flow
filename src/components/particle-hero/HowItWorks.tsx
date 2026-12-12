@@ -1,3 +1,4 @@
+import { createStepHeadDriver, StepHead } from "./StepHead";
 import { MUTED, PANEL, clamp, smooth, span } from "./ui";
 
 // 선생님이 시간을 열고 → 회원이 고르고 → 시간표가 정해지는 과정을 스크롤에 맞춰 보여준다
@@ -50,44 +51,7 @@ const STEPS = [
 export function HowItWorks() {
   return (
     <div data-how>
-      <p className="text-[14px] font-bold text-[#DB0058] wide:text-[15px]">트레이너라면</p>
-      <div className="relative mt-1.5 h-[70px] wide:mt-3 wide:h-[clamp(112px,11.5vw,170px)]">
-        {STEPS.map((step, i) => (
-          <div
-            key={step.tab}
-            data-step
-            className="absolute inset-0"
-            style={i ? { opacity: 0, visibility: "hidden" } : undefined}
-          >
-            <h2 className="text-[clamp(23px,3vw,46px)] font-semibold leading-[1.24] tracking-[-0.03em] [word-break:keep-all]">
-              <span className="wide:block">{step.title[0]} </span>
-              <span className={`${MUTED} wide:block`}>{step.title[1]}</span>
-            </h2>
-            <p
-              className={`mt-1.5 text-[14px] [word-break:keep-all] wide:mt-3 wide:text-[16px] ${MUTED}`}
-            >
-              {step.note}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <ol className="mt-2 grid grid-cols-3 gap-2 text-[12px] font-semibold wide:mt-4 wide:text-[14px]">
-        {STEPS.map((step, i) => (
-          <li key={step.tab}>
-            <span className="block h-[3px] overflow-hidden rounded-full bg-[#E9DDCF]">
-              <span
-                data-bar
-                className="block h-full origin-left bg-[#F5146E]"
-                style={{ transform: "scaleX(0)" }}
-              />
-            </span>
-            <span className="mt-1.5 block">
-              {i + 1}. {step.tab}
-            </span>
-          </li>
-        ))}
-      </ol>
+      <StepHead who="트레이너라면" steps={STEPS} />
 
       <div aria-hidden="true" className="relative mt-3 wide:mt-4">
         <div className={`${PANEL} p-3 wide:p-5`}>
@@ -150,10 +114,13 @@ export function HowItWorks() {
 }
 
 /** 화면 요소를 한 번만 찾아두고, 진행도(0~1)를 받아 그리는 함수를 돌려준다 */
-export function createHowDriver(root: HTMLElement) {
+export function createHowDriver(track: HTMLElement) {
+  const root = track.querySelector<HTMLElement>("[data-how]")!;
   const all = (name: string) => Array.from(root.querySelectorAll<HTMLElement>(`[data-${name}]`));
-  const steps = all("step");
-  const bars = all("bar");
+  const driveHead = createStepHeadDriver(root, [
+    [0.22, 0.4],
+    [0.54, 0.72],
+  ]);
   const cells = all("cell").map((element) => ({ element, id: element.dataset.cell! }));
   const chips = all("chip");
   const [scan] = all("scan");
@@ -166,18 +133,7 @@ export function createHowDriver(root: HTMLElement) {
     const solve = span(progress, 0.68, 0.92);
     const active = progress < 0.31 ? 0 : progress < 0.64 ? 1 : 2;
 
-    // 제목은 바퀴가 구르듯 이어서 넘어간다
-    const turn = smooth(span(progress, 0.22, 0.4)) + smooth(span(progress, 0.54, 0.72));
-    steps.forEach((element, i) => {
-      const away = i - turn;
-      const opacity = clamp(1 - Math.abs(away) * 1.8);
-      element.style.opacity = opacity.toFixed(3);
-      element.style.visibility = opacity < 0.02 ? "hidden" : "visible";
-      element.style.transform = `perspective(700px) translateY(${(away * 78).toFixed(1)}%) rotateX(${(-away * 48).toFixed(1)}deg)`;
-    });
-    [open, pick, solve].forEach((value, i) => {
-      bars[i].style.transform = `scaleX(${value.toFixed(3)})`;
-    });
+    driveHead(progress, [open, pick, solve]);
 
     const settled = MEMBERS.map((_, i) => smooth(clamp(solve * 1.8 - i * 0.08)));
     const booked = new Set(
