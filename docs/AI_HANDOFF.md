@@ -1,5 +1,25 @@
 # AI handoff
 
+## Landing page redesign draft (2026-12-12)
+
+- Draft at `/test2` (`src/components/particle-hero/`); `/` is unchanged until the
+  owner approves. Scroll order: hero copy behind the otter, card, otter looks right
+  (members), looks left (trainers, with the three "how it works" steps), timetable,
+  then the normal sections in `LandingSections.tsx`.
+- Scroll ranges in `ParticleHero.tsx` must match `createPoses` and the shader
+  thresholds in `particleScene.ts`.
+- Owner's rule: no "AI" wording on the landing page.
+- Left out on purpose: user count, gym names and reviews (unverified), and
+  1/2/3 priority, congestion and no-signup claims (not in the current app).
+- `styles.css`: `wide` variant, and `overflow-x: clip` on body for this page only,
+  because `hidden` on both html and body breaks `position: sticky`.
+- `useScrollVars.ts`: `data-scroll` elements get a smoothed `--t` (0..1) for CSS;
+  scene ranges overlap so nothing holds still while scrolling.
+- Plans, finder and comparison (`Pricing.tsx`, `PlanFinder.tsx`, `planEstimate.ts`)
+  come from the owner's supplied landing page; prices stay in `subscription-plans.ts`.
+- Wordmarks `src/assets/pickgympt-wordmark(-light).png` are cut from the official
+  logo. The light one is for dark photos (login page).
+
 ## Roster names and quick scheduling (2026-12-11)
 
 - Trainer-entered names stay primary. Linked members' self-set profile names

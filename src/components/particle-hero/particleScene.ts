@@ -1,4 +1,4 @@
-// 수달 → 클로즈업 → 흩어짐 → 시간표로 이어지는 입자 장면. 외부 3D 라이브러리 없이 WebGL만 쓴다.
+// 수달 → 오른쪽 보기(회원) → 왼쪽 보기(트레이너) → 시간표로 이어지는 입자 장면. 외부 3D 라이브러리 없이 WebGL만 쓴다.
 
 const TRAIL = 12; // 커서가 지나간 자리를 몇 개까지 기억할지
 
@@ -48,8 +48,8 @@ void main() {
   table.z += sin(uTime * 0.8 + aTable.x * 2.2) * 0.025;
 
   float assemble = smoothstep(r * 0.4, r * 0.4 + 0.6, uIntro);
-  float leave = smoothstep(0.64 + r * 0.06, 0.76 + r * 0.06, uProgress);
-  float arrive = smoothstep(0.76 + r * 0.06, 0.88 + r * 0.06, uProgress);
+  float leave = smoothstep(0.87 + r * 0.02, 0.91 + r * 0.02, uProgress);
+  float arrive = smoothstep(0.91 + r * 0.02, 0.95 + r * 0.02, uProgress);
   float away = max(1.0 - assemble, leave);
 
   vec3 position = mix(mix(otter, scatter, away), table, arrive);
@@ -355,44 +355,73 @@ function createPoses(aspect: number): Pose[] {
   if (aspect > 1.1) {
     const hero = { scale: 1.3, x: 0, y: -0.36, yaw: 0 };
     const card = { scale: 0.66, x: 0, y: -0.27, yaw: -0.12 };
-    const close = { scale: 2.7, x: -halfWidth * 0.5, y: -1.05, yaw: 0.34 };
+    const member = { scale: 2.7, x: -halfWidth * 0.5, y: -1.05, yaw: 0.34 };
+    const trainer = { scale: 2.6, x: halfWidth * 0.59, y: -1, yaw: -0.5 };
     return [
-      { at: 0.06, ...hero },
-      { at: 0.22, ...card },
-      { at: 0.36, ...card, yaw: 0.12 },
-      { at: 0.52, ...close },
-      { at: 0.66, ...close, yaw: 0.16 },
+      { at: 0, ...hero },
+      { at: 0.16, ...card },
+      { at: 0.34, ...member, scale: 2.5, yaw: 0.4 },
+      { at: 0.45, ...member, scale: 2.8, yaw: 0.24 },
+      { at: 0.58, ...trainer, scale: 2.45, yaw: -0.52 },
+      { at: 0.72, ...trainer, yaw: -0.44 },
+      { at: 0.88, ...trainer, scale: 2.8, yaw: -0.3 },
     ];
   }
   const fit = Math.min(1, halfWidth / 0.7);
-  const hero = { scale: 0.74 * fit, x: 0, y: -0.2, yaw: 0 };
+  const hero = { scale: 0.78 * fit, x: 0, y: -0.04, yaw: 0 };
   const card = { scale: 0.56 * fit, x: 0, y: -0.12, yaw: -0.12 };
-  const close = { scale: 1.32 * fit, x: -0.1, y: 0.04, yaw: 0.26 };
+  const member = { scale: 1.2 * fit, x: -0.12, y: 0.34, yaw: 0.34 };
+  const trainer = { scale: 1.1 * fit, x: 0.12, y: 0.52, yaw: -0.42 };
   return [
-    { at: 0.06, ...hero },
-    { at: 0.22, ...card },
-    { at: 0.36, ...card, yaw: 0.12 },
-    { at: 0.52, ...close },
-    { at: 0.66, ...close, yaw: 0.1 },
+    { at: 0, ...hero },
+    { at: 0.16, ...card },
+    { at: 0.34, ...member, yaw: 0.38 },
+    { at: 0.45, ...member, scale: member.scale * 1.06, yaw: 0.22 },
+    { at: 0.58, ...trainer, yaw: -0.48 },
+    { at: 0.88, ...trainer, scale: trainer.scale * 1.08, yaw: -0.28 },
   ];
 }
 
+/** 자세와 자세 사이에서 멈추지 않도록 속도까지 이어서 보간한다 */
 function poseAt(poses: Pose[], progress: number): Pose {
   const next = poses.findIndex((pose) => pose.at > progress);
   if (next === 0) return poses[0];
   if (next === -1) return poses[poses.length - 1];
   const from = poses[next - 1];
   const to = poses[next];
-  const linear = (progress - from.at) / (to.at - from.at);
-  const t = linear * linear * (3 - 2 * linear);
-  const blend = (a: number, b: number) => a + (b - a) * t;
+  const before = poses[next - 2] ?? from;
+  const after = poses[next + 1] ?? to;
+  const width = to.at - from.at;
+  const t = (progress - from.at) / width;
+
+  const blend = (read: (pose: Pose) => number) => {
+    const [a, b] = [read(from), read(to)];
+    const slope = (left: Pose, right: Pose) =>
+      right.at > left.at ? ((read(right) - read(left)) / (right.at - left.at)) * width : 0;
+    // 목표를 지나쳤다 돌아오지 않게 기울기를 제한한다
+    const limit = (value: number, other: number) =>
+      value * (b - a) <= 0 || other * (b - a) <= 0
+        ? 0
+        : Math.sign(value) * Math.min(Math.abs(value), Math.abs(b - a) * 2);
+    const start = limit(slope(before, to), slope(before, from) || b - a);
+    const end = limit(slope(from, after), slope(to, after) || b - a);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (
+      (2 * t3 - 3 * t2 + 1) * a +
+      (t3 - 2 * t2 + t) * start +
+      (3 * t2 - 2 * t3) * b +
+      (t3 - t2) * end
+    );
+  };
+
   return {
     at: progress,
     // 크기는 비율로 바꿔야 확대 속도가 일정하게 느껴진다
-    scale: from.scale * Math.pow(to.scale / from.scale, t),
-    x: blend(from.x, to.x),
-    y: blend(from.y, to.y),
-    yaw: blend(from.yaw, to.yaw),
+    scale: Math.exp(blend((pose) => Math.log(pose.scale))),
+    x: blend((pose) => pose.x),
+    y: blend((pose) => pose.y),
+    yaw: blend((pose) => pose.yaw),
   };
 }
 
@@ -507,12 +536,26 @@ export function startParticleScene(canvas: HTMLCanvasElement, options: ParticleS
   if (!options.reducedMotion)
     window.addEventListener("pointermove", movePointer, { passive: true });
 
+  // 아래쪽 내용을 읽는 동안에는 그리지 않는다
+  let visible = true;
+  const visibility = new IntersectionObserver(([entry]) => {
+    const wasVisible = visible;
+    visible = entry.isIntersecting;
+    if (!visible || wasVisible) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(render);
+  });
+
   let frame = 0;
   let progress = options.getProgress();
   let startedAt = 0;
   let previous = 0;
 
   const render = (now: number) => {
+    if (!visible) {
+      previous = 0;
+      return;
+    }
     startedAt ||= now;
     // 화면 주사율이 달라도 같은 속도로 움직이게 한다
     const ticks = previous ? Math.min(4, (now - previous) / 16.7) : 1;
@@ -548,10 +591,12 @@ export function startParticleScene(canvas: HTMLCanvasElement, options: ParticleS
     frame = requestAnimationFrame(render);
   };
   frame = requestAnimationFrame(render);
+  visibility.observe(canvas);
 
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
+    visibility.disconnect();
     window.removeEventListener("pointermove", movePointer);
     buffers.forEach((buffer) => gl.deleteBuffer(buffer));
     gl.deleteProgram(program);

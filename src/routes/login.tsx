@@ -5,6 +5,7 @@ import loginPhoto from "@/assets/login-pullup.webp";
 import trainerImg from "@/assets/role-trainer.png";
 import studentImg from "@/assets/role-student.png";
 import logo from "@/assets/pickgympt-logo.png";
+import logoLight from "@/assets/pickgympt-wordmark-light.png";
 import { supabase } from "@/integrations/supabase/client";
 import { getBrowserStorage } from "@/integrations/supabase/auth-storage";
 import { formatPhoneNumber } from "@/lib/phone";
@@ -740,8 +741,7 @@ function Login() {
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/25" />
         <div className="relative flex flex-col h-full">
           <Link to="/" className="flex items-center gap-2">
-            <div className="h-9 w-9 rounded-xl bg-primary grid place-items-center text-white font-black">G</div>
-            <span className="font-extrabold tracking-tight">픽짐피티 PickGymPT</span>
+            <img src={logoLight} alt="픽짐피티" width={640} height={181} className="h-11 w-auto" />
           </Link>
 
           <div className="mt-auto">
