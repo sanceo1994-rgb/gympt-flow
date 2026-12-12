@@ -1,6 +1,6 @@
 import { Check, Copy, Gift, Share2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { invitesForFreeMonth, REFERRAL, won } from "@/lib/referral";
+import { inviteLink, invitesForFreeMonth, REFERRAL, won } from "@/lib/referral";
 
 export type CreditRow = {
   kind: string;
@@ -35,6 +35,7 @@ export function ReferralPanel({
   monthlyPrice,
   copied,
   onCopy,
+  onCopyCode,
   onShare,
 }: {
   code: string | null;
@@ -42,8 +43,10 @@ export function ReferralPanel({
   /** Signed up with the code but have not paid yet. */
   waitingInvites: number;
   monthlyPrice: number;
-  copied: boolean;
+  /** Which button just copied, for its "복사했어요" label. */
+  copied: "link" | "code" | null;
   onCopy: () => void;
+  onCopyCode: () => void;
   onShare: () => void;
 }) {
   const { balance, pending, earned, paidInvites } = creditSummary(credits);
@@ -133,7 +136,28 @@ export function ReferralPanel({
         ))}
       </dl>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 rounded-xl border border-border bg-white p-3">
+        <p className="text-[11.5px] font-bold text-ink-soft">내 초대 링크</p>
+        <div className="mt-1.5 flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate rounded-lg bg-surface-muted px-3 py-2.5 text-[12.5px] font-bold text-ink">
+            {code ? inviteLink(code).replace(/^https?:\/\//, "") : "링크 만드는 중..."}
+          </p>
+          <button
+            type="button"
+            onClick={onCopy}
+            disabled={!code}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-extrabold text-white disabled:opacity-40"
+          >
+            {copied === "link" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied === "link" ? "복사했어요" : "링크 복사"}
+          </button>
+        </div>
+        <p className="mt-2 break-keep text-[11.5px] text-ink-soft">
+          링크를 연 동료에게는 “OO님이 초대했어요” 화면이 뜨고, 초대 코드가 자동으로 적용돼요.
+        </p>
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={onShare}
@@ -144,11 +168,11 @@ export function ReferralPanel({
         </button>
         <button
           type="button"
-          onClick={onCopy}
+          onClick={onCopyCode}
           disabled={!code}
           className="inline-flex h-12 flex-1 basis-48 items-center justify-center gap-2 rounded-xl border border-border-strong bg-white text-[13px] font-extrabold tabular-nums text-ink disabled:opacity-40"
         >
-          <Copy className="h-4 w-4" /> {copied ? "링크를 복사했어요" : (code ?? "코드 발급 중")}
+          <Copy className="h-4 w-4" /> {copied === "code" ? "코드를 복사했어요" : code ? `코드만 복사 · ${code}` : "코드 발급 중"}
         </button>
       </div>
       <p className="mt-3 break-keep text-[11.5px] leading-relaxed text-ink-soft">

@@ -45,7 +45,7 @@ import { annualPrice, SUBSCRIPTION_PLANS, planBadgeClasses, planById, type PlanI
 import { COMPANY } from "@/components/LegalPage";
 import { MarketingConsent } from "@/components/MarketingConsent";
 import { creditSummary, ReferralPanel, type CreditRow } from "@/components/ReferralPanel";
-import { REFERRAL, won } from "@/lib/referral";
+import { inviteLink, REFERRAL, won } from "@/lib/referral";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({ meta: [{ title: "내 정보 — 픽짐피티" }] }),
@@ -281,7 +281,7 @@ function ProfilePage() {
   const [phone, setPhone] = useState("");
   const [gym, setGym] = useState("");
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
   const [assignedTrainer, setAssignedTrainer] = useState<{
     id: string;
     name: string;
@@ -867,21 +867,19 @@ function ProfilePage() {
   };
 
 
-  const copyInvite = () => {
+  const copyInvite = (what: "link" | "code" = "link") => {
     const code = referralCode?.code;
     if (!code) {
       setHistoryToast("초대 코드가 아직 준비되지 않았어요");
       setTimeout(() => setHistoryToast(null), 1800);
       return;
     }
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://pickgympt.kr";
-    const inviteLink = `${origin}/login?invite=${encodeURIComponent(code)}`;
     try {
-      navigator.clipboard.writeText(inviteLink);
+      void navigator.clipboard.writeText(what === "link" ? inviteLink(code) : code);
     } catch {}
-    trackEvent("Referral Link Copied", { source: "profile" });
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    trackEvent(what === "link" ? "Referral Link Copied" : "Referral Code Copied", { source: "profile" });
+    setCopied(what);
+    setTimeout(() => setCopied(null), 1500);
   };
 
   const shareInvite = async () => {
@@ -890,7 +888,7 @@ function ProfilePage() {
     const data = {
       title: "픽짐피티 초대",
       text: `PT 일정 조율은 픽짐피티로! 이 링크로 가입하면 ${won(REFERRAL.signupGift)} 크레딧을 받아요.`,
-      url: `${window.location.origin}/login?invite=${encodeURIComponent(code)}`,
+      url: inviteLink(code),
     };
     if (!navigator.share) {
       copyInvite();
@@ -1323,7 +1321,8 @@ function ProfilePage() {
             waitingInvites={waitingInvites}
             monthlyPrice={plan.monthlyPrice}
             copied={copied}
-            onCopy={copyInvite}
+            onCopy={() => copyInvite("link")}
+            onCopyCode={() => copyInvite("code")}
             onShare={() => void shareInvite()}
           />
         </div>

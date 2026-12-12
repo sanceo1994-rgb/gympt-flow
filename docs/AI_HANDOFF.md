@@ -183,6 +183,8 @@ another agent's changes just because they are uncommitted.
 ## Current database state
 
 - Linked Supabase project: `symnrjcgtltcgizwbaax`
+- 2026-12-12: `20261211180909_referral_invite_lookup.sql` (/invite/<code> page) is applied to
+  **dev only**; without it on prod every invite link shows "확인할 수 없어요".
 - 2026-12-12: `20261211171928_trainer_billing_automation_and_admin_quotas.sql` is applied
   to **dev only** (enables pg_cron and schedules `expire-trainer-subscriptions`). The future
   PortOne webhook must call `apply_trainer_subscription_payment(...)` with the service role;

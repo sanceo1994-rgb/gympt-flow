@@ -134,12 +134,19 @@ function Login() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const referral = params.get("ref") ?? params.get("invite") ?? readStoredReferralCode();
+    const fromLink = params.get("ref") ?? params.get("invite");
+    const referral = fromLink ?? readStoredReferralCode();
     if (referral) {
       const normalized = referral.toUpperCase();
       setInviteCode(normalized);
       persistReferralCode(normalized);
+      // Invites are trainer-to-trainer: skip asking, and show it as applied.
+      if (fromLink) {
+        setRole("trainer");
+        void validateInviteCode(normalized);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [resetErr, setResetErr] = useState<string | null>(null);
   // Kakao often doesn't share a real email, so the bridge falls back to a
@@ -172,8 +179,8 @@ function Login() {
     if (normalized) persistReferralCode(normalized);
   };
 
-  const validateInviteCode = async () => {
-    const code = inviteCode.trim();
+  const validateInviteCode = async (value?: string) => {
+    const code = (value ?? inviteCode).trim();
     if (!code) {
       setInviteStatus({ state: "invalid", message: "추천코드를 입력해주세요." });
       return;
@@ -201,7 +208,7 @@ function Login() {
     persistReferralCode(code);
     setInviteStatus({
       state: "valid",
-      message: `${result.masked_referrer_name ?? "트레이너"}님의 추천코드가 적용되었습니다. 매월 1,000원 할인이 적용돼요.`,
+      message: `${result.masked_referrer_name ?? "트레이너"}님의 초대 코드가 적용됐어요. 가입하면 ${won(REFERRAL.signupGift)} 크레딧을 받아요.`,
     });
   };
 
@@ -788,6 +795,12 @@ function Login() {
                 <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary">로그인 / 회원가입</p>
                 <h2 className="mt-3 text-[24px] font-black leading-tight">3초 만에 시작하기</h2>
                 <p className="mt-2 text-[13px] text-ink-soft">처음이세요? 가입과 동시에 시작돼요. 이미 계정이 있으면 같은 입력으로 바로 로그인.</p>
+                {inviteStatus.state === "valid" && (
+                  <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[12.5px] font-bold text-emerald-800">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={3.5} />
+                    <span>{inviteStatus.message}</span>
+                  </div>
+                )}
 
                 <button
                   onClick={() => startMethod("kakao", "quick")}
@@ -1149,7 +1162,7 @@ function Login() {
                           />
                           <button
                             type="button"
-                            onClick={validateInviteCode}
+                            onClick={() => void validateInviteCode()}
                             disabled={inviteStatus.state === "checking" || !inviteCode.trim()}
                             className="h-10 shrink-0 rounded-lg bg-ink px-3 text-[11.5px] font-extrabold text-white disabled:opacity-40"
                           >

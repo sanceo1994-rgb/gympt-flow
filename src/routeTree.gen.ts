@@ -30,6 +30,7 @@ import { Route as AccountDeleteRouteImport } from './routes/account.delete'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as DemoStudentRouteImport } from './routes/demo.student'
 import { Route as DemoTrainerRouteImport } from './routes/demo.trainer'
+import { Route as InviteCodeRouteImport } from './routes/invite.$code'
 import { Route as MarketingIndexRouteImport } from './routes/marketing.index'
 import { Route as MarketingVersionRouteImport } from './routes/marketing.$version'
 import { Route as PrivacyIndexRouteImport } from './routes/privacy.index'
@@ -144,6 +145,11 @@ const DemoTrainerRoute = DemoTrainerRouteImport.update({
   path: '/demo/trainer',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InviteCodeRoute = InviteCodeRouteImport.update({
+  id: '/invite/$code',
+  path: '/invite/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MarketingIndexRoute = MarketingIndexRouteImport.update({
   id: '/marketing/',
   path: '/marketing/',
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/invite/$code': typeof InviteCodeRoute
   '/marketing/$version': typeof MarketingVersionRoute
   '/privacy/$version': typeof PrivacyVersionRoute
   '/refund/$version': typeof RefundVersionRoute
@@ -238,6 +245,7 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/invite/$code': typeof InviteCodeRoute
   '/marketing/$version': typeof MarketingVersionRoute
   '/privacy/$version': typeof PrivacyVersionRoute
   '/refund/$version': typeof RefundVersionRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/demo/student': typeof DemoStudentRoute
   '/demo/trainer': typeof DemoTrainerRoute
+  '/invite/$code': typeof InviteCodeRoute
   '/marketing/$version': typeof MarketingVersionRoute
   '/privacy/$version': typeof PrivacyVersionRoute
   '/refund/$version': typeof RefundVersionRoute
@@ -303,6 +312,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/invite/$code'
     | '/marketing/$version'
     | '/privacy/$version'
     | '/refund/$version'
@@ -334,6 +344,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/invite/$code'
     | '/marketing/$version'
     | '/privacy/$version'
     | '/refund/$version'
@@ -365,6 +376,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/demo/student'
     | '/demo/trainer'
+    | '/invite/$code'
     | '/marketing/$version'
     | '/privacy/$version'
     | '/refund/$version'
@@ -397,6 +409,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   DemoStudentRoute: typeof DemoStudentRoute
   DemoTrainerRoute: typeof DemoTrainerRoute
+  InviteCodeRoute: typeof InviteCodeRoute
   MarketingVersionRoute: typeof MarketingVersionRoute
   PrivacyVersionRoute: typeof PrivacyVersionRoute
   RefundVersionRoute: typeof RefundVersionRoute
@@ -556,6 +569,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DemoTrainerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/invite/$code': {
+      id: '/invite/$code'
+      path: '/invite/$code'
+      fullPath: '/invite/$code'
+      preLoaderRoute: typeof InviteCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/marketing/': {
       id: '/marketing/'
       path: '/marketing'
@@ -637,6 +657,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   DemoStudentRoute: DemoStudentRoute,
   DemoTrainerRoute: DemoTrainerRoute,
+  InviteCodeRoute: InviteCodeRoute,
   MarketingVersionRoute: MarketingVersionRoute,
   PrivacyVersionRoute: PrivacyVersionRoute,
   RefundVersionRoute: RefundVersionRoute,

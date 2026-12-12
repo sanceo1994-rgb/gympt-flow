@@ -25,7 +25,7 @@ import { useTrainerRank } from "@/hooks/use-trainer-rank";
 import { trackEvent } from "@/lib/analytics";
 import { TrainerRankingSection } from "@/components/sidebars/TrainerRankingSection";
 import { planBadgeClasses } from "@/lib/subscription-plans";
-import { REFERRAL, won } from "@/lib/referral";
+import { inviteLink, REFERRAL, won } from "@/lib/referral";
 
 type AppAd = {
   id: string;
@@ -285,9 +285,8 @@ export function RightRail({ mobileMenu = false }: { mobileMenu?: boolean }) {
   };
 
   const copyInvite = async () => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://pickgympt.kr";
     const code = dbTrainerReferralCode ?? "PGPT-PENDING";
-    const link = `${origin}/login?invite=${encodeURIComponent(code)}`;
+    const link = inviteLink(code);
     try {
       await navigator.clipboard.writeText(link);
       trackEvent("Referral Link Copied", { source: "right_rail" });

@@ -18,6 +18,11 @@ export const REFERRAL = {
   minimumPayment: 1_000,
 } as const;
 
+/** The link a trainer shares: opens the "OO님이 초대했어요" page. */
+export function inviteLink(code: string, origin = typeof window !== "undefined" ? window.location.origin : "https://www.pickgympt.kr") {
+  return `${origin}/invite/${encodeURIComponent(code)}`;
+}
+
 export const won = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
 
 /** Invited trainers needed until credits cover one month, down to the minimum payment. */
