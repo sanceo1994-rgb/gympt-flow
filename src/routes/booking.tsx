@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import {
   Check,
@@ -699,6 +699,14 @@ function Booking() {
   const effectiveUnlocked =
     !rosterLoading && (gateState === "owner" || (gateState === "registered" && (!!bookingSchedule || confirmedSessions.length > 0)));
   const showGateOverlay = !authLoading && !rosterLoading && !effectiveUnlocked;
+  // The timetable starts hidden and only opens once access is confirmed, so a
+  // visitor never glimpses it while the check is still loading. A reload after
+  // it was already open for this person and trainer (e.g. new hours) keeps it open.
+  const gateKey = `${user?.id ?? ""}|${trainerRecord?.id ?? ""}`;
+  const unlockedGateKey = useRef<string | null>(null);
+  if (effectiveUnlocked) unlockedGateKey.current = gateKey;
+  const scheduleLocked =
+    !effectiveUnlocked && !(rosterLoading && !authLoading && unlockedGateKey.current === gateKey);
   const showEmptySchedule = showGateOverlay && gateState === "registered";
   const weekIndex = memberWeek ? memberWeeks.indexOf(memberWeek) : -1;
   const weekHref = (week: string) => `/booking?trainer=${pageTrainerId}&week=${week}`;
@@ -1307,8 +1315,8 @@ function Booking() {
       {/* Gated booking area: blurred + locked until phone matches trainer's roster */}
       <div className="relative mt-16 sm:mt-20 sm:px-8">
         <div
-          className={showEmptySchedule ? "hidden" : showGateOverlay ? "pointer-events-none select-none blur-sm opacity-60" : ""}
-          aria-hidden={showGateOverlay}
+          className={showEmptySchedule ? "hidden" : scheduleLocked ? "pointer-events-none select-none blur-sm opacity-60" : ""}
+          aria-hidden={scheduleLocked}
         >
           {/* Header */}
           <div
