@@ -42,8 +42,6 @@ export function TrainerIntroSection({
   onEditPhotos,
   onEditAnnouncement,
 }: Props) {
-  const showIntro = isOwner || !!intro;
-  const showSpecs = isOwner || specs.length > 0;
   return (
     <>
       <div className="relative -mx-5 -mt-6 sm:mx-0 sm:mt-0">
@@ -166,55 +164,53 @@ export function TrainerIntroSection({
         </section>
       )}
 
-      {(showIntro || showSpecs) && (
-        <div
-          className={cn(
-            "mt-12 grid gap-12 sm:px-8",
-            showIntro && showSpecs && "lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-16",
+      {/* Always shown, so every trainer page has the same layout. */}
+      <div className="mt-12 grid gap-12 sm:px-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-16">
+        <section>
+          <SectionTitle>소개</SectionTitle>
+          {intro ? (
+            <RichText value={intro} className="max-w-[62ch]" />
+          ) : isOwner ? (
+            <EmptyPrompt onClick={onEditPage} action="소개글 쓰기">
+              아직 소개글이 없어요. 어떤 트레이너인지 회원에게 알려주세요.
+            </EmptyPrompt>
+          ) : (
+            <NothingWritten />
           )}
-        >
-          {showIntro && (
-            <section>
-              <SectionTitle>소개</SectionTitle>
-              {intro ? (
-                <RichText value={intro} className="max-w-[62ch]" />
-              ) : (
-                <EmptyPrompt onClick={onEditPage} action="소개글 쓰기">
-                  아직 소개글이 없어요. 어떤 트레이너인지 회원에게 알려주세요.
-                </EmptyPrompt>
-              )}
-            </section>
+        </section>
+        <section>
+          <SectionTitle>성과·자격증</SectionTitle>
+          {specs.length > 0 ? (
+            <ul className="space-y-3.5">
+              {specs.map((spec) => (
+                <li
+                  key={spec}
+                  className="flex items-start gap-3 text-[16px] font-semibold leading-[1.5] text-ink break-keep [overflow-wrap:anywhere]"
+                >
+                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                  <span className="min-w-0">{spec}</span>
+                </li>
+              ))}
+            </ul>
+          ) : isOwner ? (
+            <EmptyPrompt onClick={onEditPage} action="추가하기">
+              자격증이나 대회 성과를 보여주세요.
+            </EmptyPrompt>
+          ) : (
+            <NothingWritten />
           )}
-          {showSpecs && (
-            <section>
-              <SectionTitle>성과·자격증</SectionTitle>
-              {specs.length > 0 ? (
-                <ul className="space-y-3.5">
-                  {specs.map((spec) => (
-                    <li
-                      key={spec}
-                      className="flex items-start gap-3 text-[16px] font-semibold leading-[1.5] text-ink break-keep [overflow-wrap:anywhere]"
-                    >
-                      <Award className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                      <span className="min-w-0">{spec}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyPrompt onClick={onEditPage} action="추가하기">
-                  자격증이나 대회 성과를 보여주세요.
-                </EmptyPrompt>
-              )}
-            </section>
-          )}
-        </div>
-      )}
+        </section>
+      </div>
     </>
   );
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="mb-5 text-[22px] font-black tracking-[-0.03em] text-ink">{children}</h2>;
+}
+
+function NothingWritten() {
+  return <p className="text-[14px] text-ink/45">작성된 내용이 없습니다.</p>;
 }
 
 function EmptyPrompt({
@@ -246,7 +242,12 @@ function PhotoGallery({ photos }: { photos: string[] }) {
     <>
       <div className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] sm:hidden">
         {photos.map((url) => (
-          <img key={url} src={url} alt="" className="h-72 w-full shrink-0 snap-center object-cover" />
+          <img
+            key={url}
+            src={url}
+            alt=""
+            className="h-72 w-full shrink-0 snap-center object-cover"
+          />
         ))}
       </div>
       <div className="hidden h-[380px] gap-2 overflow-hidden rounded-[32px] sm:flex">
