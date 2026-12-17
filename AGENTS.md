@@ -1,5 +1,8 @@
 # Working agreement for AI coding agents (Codex, Claude Code, etc.)
 
+**Read `docs/START_HERE.md` first**: which site, branch and database is test and
+which is real, the release path, and the current state, on one page.
+
 This project is worked on by switching between multiple AI coding tools (e.g. Codex
 and Claude Code) in the same local folder. Follow these rules so that switching
 tools mid-task never causes lost work, confusion, or database drift.
