@@ -15,7 +15,7 @@ import {
   BUTTON,
   BUTTON_LIGHT,
   MUTED,
-  PIXEL_FONT,
+  DISPLAY_FONT,
   SECTION,
   StartLink,
   TITLE,
@@ -119,7 +119,7 @@ function Ribbon() {
       data-scroll="pass"
       aria-hidden="true"
       className="overflow-hidden py-10 text-[clamp(54px,11vw,170px)] leading-[1.2]"
-      style={PIXEL_FONT}
+      style={DISPLAY_FONT}
     >
       <p
         className="w-max whitespace-nowrap will-change-transform"
@@ -391,7 +391,7 @@ function Closing() {
       <div className={WRAP}>
         <h2
           className="text-[clamp(32px,8.4vw,118px)] leading-[1.25] [word-break:keep-all]"
-          style={{ ...PIXEL_FONT, transform: `scale(calc(0.72 + 0.28 * ${ramp(0.05, 0.42)}))` }}
+          style={{ ...DISPLAY_FONT, transform: `scale(calc(0.72 + 0.28 * ${ramp(0.05, 0.42)}))` }}
         >
           운동은 선생님이,
           <br />

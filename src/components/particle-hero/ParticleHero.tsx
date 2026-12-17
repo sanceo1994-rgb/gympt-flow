@@ -9,7 +9,7 @@ import { HowItWorks, createHowDriver } from "./HowItWorks";
 import { LandingSections } from "./LandingSections";
 import { MemberPick, createMemberDriver } from "./MemberPick";
 import { startParticleScene } from "./particleScene";
-import { BUTTON, HEADING, MUTED, PANEL, PIXEL_FONT, StartLink, clamp, smooth, span } from "./ui";
+import { BUTTON, HEADING, MUTED, PANEL, DISPLAY_FONT, StartLink, clamp, smooth, span } from "./ui";
 
 // 각 요소가 화면을 지나가는 스크롤 구간 [들어오기 시작, 다 나감].
 // 이웃한 구간을 겹쳐서 멈추는 순간 없이 이어지게 한다.
@@ -176,17 +176,17 @@ export function ParticleHero() {
 
             <div className="absolute inset-0">
               <h1
-                aria-label="흩어진 시간이 꽉 찬 한 주로"
+                aria-label="PT 시간표, 자동 완성"
                 className="absolute inset-x-6 top-[13svh] text-[13.2vw] leading-[1.16] wide:inset-x-[2.5vw] wide:top-[13svh] wide:text-[min(10vw,19svh)] wide:leading-[1.22] wide:[mask-image:linear-gradient(90deg,#000_34%,rgba(0,0,0,0.25)_46%,rgba(0,0,0,0.25)_54%,#000_66%)]"
-                style={PIXEL_FONT}
+                style={DISPLAY_FONT}
               >
                 <span className="flex gap-[0.4em] text-[#21171C]/85 wide:flex-row wide:justify-between">
-                  <span data-split={-1}>흩어진</span>
-                  <span data-split={1}>시간이</span>
+                  <span data-split={-1}>PT</span>
+                  <span data-split={1}>시간표,</span>
                 </span>
                 <span className="flex gap-[0.4em] text-[#F5146E]/80 wide:flex-row wide:justify-between">
-                  <span data-split={-1}>꽉 찬</span>
-                  <span data-split={1}>한 주로</span>
+                  <span data-split={-1}>자동</span>
+                  <span data-split={1}>완성</span>
                 </span>
               </h1>
             </div>

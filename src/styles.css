@@ -6,6 +6,14 @@
 /* 랜딩페이지 장면: 가로로 넓은 화면 */
 @custom-variant wide (@media (min-aspect-ratio: 11/10));
 
+/* Landing headings: Giants by Lotte Giants, SIL Open Font License. */
+@font-face {
+  font-family: "Giants";
+  src: url("https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2307-1@1.1/Giants-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
 @theme inline {
   --font-sans:
     "Pretendard", "Pretendard Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display",

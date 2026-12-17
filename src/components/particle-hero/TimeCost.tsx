@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Reveal } from "@/components/Reveal";
-import { MUTED, PIXEL_FONT, SECTION, TITLE, WRAP } from "./ui";
+import { MUTED, DISPLAY_FONT, SECTION, TITLE, WRAP } from "./ui";
 
 const MAX_MEMBERS = 50;
 
@@ -121,7 +121,7 @@ export function TimeCost() {
           <output
             aria-live="polite"
             className="mt-2 block whitespace-nowrap text-[clamp(44px,6.2vw,80px)] leading-[1.15] text-[#F5146E]"
-            style={PIXEL_FONT}
+            style={DISPLAY_FONT}
           >
             {[hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(" ")}
           </output>
