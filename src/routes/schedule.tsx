@@ -650,8 +650,6 @@ function Schedule() {
   const [panelSelected, setPanelSelected] = useState<Set<string>>(new Set());
 
   // Pending-close cells for floating confirm bar
-  const [pendingClose, setPendingClose] = useState<Set<string>>(new Set());
-  const [closeEditMode, setCloseEditMode] = useState(false);
   const [openSlot, setOpenSlot] = useState<string | null>(null);
   // 회원이 이미 고른 시간을 닫기 전에 한 번 더 확인받는 칸들
   const [closeWarning, setCloseWarning] = useState<Set<string> | null>(null);
@@ -1475,16 +1473,8 @@ function Schedule() {
     });
   };
 
-  // Cell click toggles pending-close membership (XOR with current closed)
-  const toggleCellPending = (key: string) => {
-    if (requestSentAt != null && !closeEditMode) return;
-    setPendingClose((p) => {
-      const n = new Set(p);
-      if (n.has(key)) n.delete(key);
-      else n.add(key);
-      return n;
-    });
-  };
+  // 아무도 고르지 않은 칸은 바로 닫거나 연다. 누가 고른 칸은 명단(SlotSheet)을 거친다.
+  const toggleCell = (key: string) => requestApply(new Set([key]));
 
   const isOutOfRange = (dayIndex: number, hour: number) =>
     hour < bookingStartHour ||
@@ -1498,31 +1488,19 @@ function Schedule() {
       assignments.some((a) => Math.floor(a.start / 60) === h),
   );
 
-  const closeDay = (d: string) => {
-    if (requestSentAt != null && !closeEditMode) return;
-    setPendingClose((p) => {
-      const n = new Set(p);
-      visibleHours.forEach((h) => {
-        const k = `${d}-${h}`;
-        if (n.has(k)) n.delete(k);
-        else n.add(k);
-      });
-      return n;
+  // 요일·시간 줄을 누르면: 모두 닫혀 있으면 다시 열고, 아니면 열린 칸을 모두 닫는다.
+  // 예약 범위 밖 칸은 바꿀 수 없으니 뺀다.
+  const toggleGroup = (keys: string[]) => {
+    const changeable = keys.filter((key) => {
+      const parts = parseSlotKey(key);
+      return parts != null && !isOutOfRange(DAYS.indexOf(parts.day), parts.hour);
     });
+    if (changeable.length === 0) return;
+    const allClosed = changeable.every((key) => closed.has(key));
+    requestApply(new Set(allClosed ? changeable : changeable.filter((key) => !closed.has(key))));
   };
-
-  const closeHour = (h: number) => {
-    if (requestSentAt != null && !closeEditMode) return;
-    setPendingClose((p) => {
-      const n = new Set(p);
-      DAYS.forEach((d) => {
-        const k = `${d}-${h}`;
-        if (n.has(k)) n.delete(k);
-        else n.add(k);
-      });
-      return n;
-    });
-  };
+  const closeDay = (d: string) => toggleGroup(visibleHours.map((h) => `${d}-${h}`));
+  const closeHour = (h: number) => toggleGroup(DAYS.map((d) => `${d}-${h}`));
 
   // 닫으려는 칸 중에 회원이 고른 칸이 있으면 먼저 물어본다.
   const requestApply = (keys: Set<string>) => {
@@ -1552,8 +1530,6 @@ function Schedule() {
     });
     const impacted = recomputeAssignmentsForClosed(nextClosed);
     setClosed(nextClosed);
-    setPendingClose(new Set());
-    if (requestSentAt != null) setCloseEditMode(false);
     const results = await Promise.all(
       Array.from(changes).flatMap((key) =>
         slotIds[key]
@@ -1722,8 +1698,6 @@ function Schedule() {
 
   const sendConfirm = async () => {
     setPanel(null);
-    setPendingClose(new Set());
-    setCloseEditMode(false);
     if (!scheduleId) {
       fireToast("일정을 불러오는 중이에요. 잠시 후 다시 시도해주세요.");
       return;
@@ -2470,11 +2444,7 @@ function Schedule() {
           index="01"
           title="학생 선택 현황 + 안되는 시간 닫기"
           subtitle={
-            requestSentAt == null
-              ? "요청 전에는 셀을 눌러 안되는 시간을 자유롭게 닫을 수 있어요."
-              : closeEditMode
-                ? "시간 막기 모드입니다. 변경할 셀을 고른 뒤 하단에서 저장하세요."
-                : "칸을 누르면 고른 회원 전체를 보고, 그 시간을 닫거나 다시 열 수 있어요."
+            "빈 칸은 누르면 바로 닫혀요. 회원이 고른 칸은 누르면 누가 골랐는지 보고 닫을 수 있어요."
           }
         />
 
@@ -2512,18 +2482,17 @@ function Schedule() {
           </button>
         </div>
 
-        <div className={`-mx-3 mt-5 sm:mx-0 ${pendingClose.size > 0 ? "pb-28" : ""}`}>
+        <div className="-mx-3 mt-5 sm:mx-0">
           <DemandGrid
             hours={visibleHours}
             weekDates={weekDates}
             todayIndex={todayIndex}
             picks={PICKS}
             closed={closed}
-            pending={pendingClose}
-            editable={requestSentAt == null || closeEditMode}
+            editable
             isOutOfRange={isOutOfRange}
             avatarOf={(name) => studentByName.get(name)?.avatarUrl}
-            onToggle={toggleCellPending}
+            onToggle={toggleCell}
             onOpen={setOpenSlot}
             onToggleDay={closeDay}
             onToggleHour={closeHour}
@@ -3657,8 +3626,8 @@ function Schedule() {
 
       <div className="h-32" aria-hidden="true" />
 
-      {/* Floating invite bar — primary CTA, hidden when pendingClose bar overlays it */}
-      {pendingClose.size === 0 && (
+      {/* Floating invite bar — primary CTA */}
+      {(
         <div
           id="tour-floating-cta"
           data-bottom-floating={confirmedAt != null && (autoConfirmNames.size > 0 || canInviteOt) ? "tall" : ""}
@@ -3763,12 +3732,6 @@ function Schedule() {
               <div className="flex w-full shrink-0 gap-2 sm:w-auto">
                 <button
                   onClick={() => {
-                    if (closeEditMode) {
-                      setPendingClose(new Set());
-                      setCloseEditMode(false);
-                      return;
-                    }
-                    setCloseEditMode(true);
                     requestAnimationFrame(() =>
                       document.getElementById("schedule-demand-grid")?.scrollIntoView({
                         behavior: "smooth",
@@ -3779,7 +3742,7 @@ function Schedule() {
                   className="inline-flex h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-[14px] font-bold text-white"
                   style={{ background: "rgba(255,255,255,.16)" }}
                 >
-                  <Lock className="h-3.5 w-3.5" /> {closeEditMode ? "막기 종료" : "시간 막기"}
+                  <Lock className="h-3.5 w-3.5" /> 시간 막기
                 </button>
                 <button
                   onClick={() => (canInviteOt ? openInvite("ot") : openConfirm())}
@@ -3870,38 +3833,6 @@ function Schedule() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Floating bar for pending close changes */}
-      {pendingClose.size > 0 && (
-        <div data-bottom-floating className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
-          <div className="rounded-2xl bg-ink text-white shadow-pink p-3 flex items-center gap-2.5">
-            <span className="h-11 w-11 rounded-xl bg-primary/20 text-primary grid place-items-center shrink-0">
-              <Lock className="h-4 w-4" />
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-extrabold">시간 변경 {pendingClose.size}개 대기 중</p>
-              <p className="text-[11px] text-white/60">
-                ‘시간 막기’를 누르면 해당 셀이 닫혀 학생이 선택할 수 없어요.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                setPendingClose(new Set());
-                if (requestSentAt != null) setCloseEditMode(false);
-              }}
-              className="h-11 px-3 rounded-xl bg-white/10 text-white text-[12px] font-bold inline-flex items-center gap-1 shrink-0 hover:bg-white/15"
-            >
-              <X className="h-3.5 w-3.5" /> 취소
-            </button>
-            <button
-              onClick={() => requestApply(pendingClose)}
-              className="h-11 px-4 rounded-xl bg-primary text-white text-[13px] font-bold inline-flex items-center gap-1 shrink-0 hover:brightness-110"
-            >
-              <Check className="h-4 w-4" /> 시간 막기
-            </button>
-          </div>
-        </div>
-      )}
 
       <SlotSheet
         slotKey={openSlot}

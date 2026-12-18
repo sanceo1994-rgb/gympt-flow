@@ -92,7 +92,7 @@ export function DemandGrid({
   todayIndex,
   picks,
   closed,
-  pending,
+  pending = NO_PENDING,
   editable,
   isOutOfRange,
   avatarOf,
@@ -107,8 +107,11 @@ export function DemandGrid({
   picks: Record<string, string[]>;
   closed: Set<string>;
   /** 저장 전, 열림/닫힘이 바뀔 칸 */
-  pending: Set<string>;
-  /** true면 칸을 눌러 닫을 시간을 고르고, false면 칸을 눌러 명단을 본다 */
+  pending?: Set<string>;
+  /**
+   * true면 트레이너가 시간을 바꿀 수 있다.
+   * 아무도 고르지 않은 칸은 누르면 바로 닫히거나 열리고, 누가 고른 칸은 명단을 먼저 연다.
+   */
   editable: boolean;
   isOutOfRange?: (dayIndex: number, hour: number) => boolean;
   avatarOf?: (name: string) => string | null | undefined;
@@ -175,7 +178,9 @@ export function DemandGrid({
                   key={key}
                   type="button"
                   disabled={outOfRange && names.length === 0}
-                  onClick={() => (editable && !outOfRange ? onToggle(key) : onOpen(key))}
+                  onClick={() =>
+                    editable && !outOfRange && names.length === 0 ? onToggle(key) : onOpen(key)
+                  }
                   aria-label={`${slotLabel(key)}, ${names.length ? `${names.join(", ")} 선택` : "선택한 회원 없음"}${willBeClosed ? ", 닫힌 시간" : ""}`}
                   title={names.length ? names.join(", ") : "선택한 학생 없음"}
                   className={`group relative min-h-[52px] overflow-hidden rounded-[10px] transition disabled:cursor-default sm:min-h-[56px] sm:rounded-[12px]
@@ -214,6 +219,8 @@ export function DemandGrid({
     </>
   );
 }
+
+const NO_PENDING = new Set<string>();
 
 /** 창이 닫히는 애니메이션 동안 마지막 내용을 그대로 보여준다 */
 function useLastOpen<T>(open: boolean, value: T) {

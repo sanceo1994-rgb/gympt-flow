@@ -5,6 +5,7 @@ import { DemoBanner } from "@/components/DemoBanner";
 import { Check, Ban, Instagram, Award, Coffee, Lock, X } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { HOUR_CELLS, formatHourPick } from "@/lib/maximize-schedule";
 
 export const Route = createFileRoute("/demo/student")({
   beforeLoad: () => {
@@ -38,6 +39,14 @@ const CLOSED = new Set<string>([
   "월-12", "월-13", "월-14",
 ]);
 
+// 실제 예약 화면(booking.tsx)과 같이, 한 시간("월-10") 안에서 고른 10분 칸을 기억한다.
+type Picks = Map<string, number[]>;
+
+function pickLabel(key: string, minutes: number[]) {
+  const [day, hour] = key.split("-");
+  return formatHourPick(day, Number(hour), minutes);
+}
+
 const TRAINER_SPECS = ["2024 NPC 보디빌딩 1위", "NSCA-CPT", "생활스포츠지도사 2급", "FMS Lv.2"];
 
 function heatLevel(n: number, isMine: boolean) {
@@ -50,14 +59,16 @@ function heatLevel(n: number, isMine: boolean) {
 }
 
 function DemoStudentBooking() {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Picks>(new Map());
+  // 아래 바에 10분 칸을 펼쳐 보여줄 시간
+  const [activeHour, setActiveHour] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [confirmUnavail, setConfirmUnavail] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [editConfirm, setEditConfirm] = useState(false);
   const [toast, setToast] = useState<{ title: string; sub?: string } | null>(null);
 
-  const selectedList = useMemo(() => Array.from(selected), [selected]);
+  const selectedList = useMemo(() => Array.from(selected.keys()), [selected]);
   const hasEmpty = useMemo(() => selectedList.some((k) => !DEMAND[k]), [selectedList]);
   const fivePlus = selectedList.length >= 5;
 
@@ -66,25 +77,48 @@ function DemoStudentBooking() {
     setTimeout(() => setToast(null), 2400);
   };
 
+  const setHourMinutes = (key: string, minutes: number[]) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (minutes.length) next.set(key, minutes);
+      else next.delete(key);
+      return next;
+    });
+
+  // 처음 누르면 한 시간을 통째로 고르고 10분 칸을 연다. 열린 시간을 다시 누르면 지운다.
   const toggle = (key: string) => {
     if (unavailable || CLOSED.has(key)) return;
     if (submitted) {
       setEditConfirm(true);
       return;
     }
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    if (!selected.has(key)) {
+      setHourMinutes(key, HOUR_CELLS);
+      setActiveHour(key);
+    } else if (activeHour === key) {
+      setHourMinutes(key, []);
+      setActiveHour(null);
+    } else {
+      setActiveHour(key);
+    }
+  };
+
+  const toggleMinute = (key: string, minute: number) => {
+    const current = selected.get(key) ?? [];
+    setHourMinutes(
+      key,
+      current.includes(minute)
+        ? current.filter((value) => value !== minute)
+        : [...current, minute].sort((a, b) => a - b),
+    );
   };
 
   const onUnavailableClick = () => (unavailable ? setUnavailable(false) : setConfirmUnavail(true));
 
   const confirmUnavailable = () => {
     setUnavailable(true);
-    setSelected(new Set());
+    setSelected(new Map());
+    setActiveHour(null);
     setConfirmUnavail(false);
     setSubmitted(true);
     fireToast("'이번 주 PT 불가'로 전달했어요 (체험 모드 · 저장되지 않음)");
@@ -159,7 +193,7 @@ function DemoStudentBooking() {
             가능한 시간을<br />원하는 만큼 골라주세요
           </h2>
           <p className="mt-2 text-[13.5px] text-ink-soft leading-relaxed">
-            색이 진할수록 다른 학생들이 많이 선택한 시간이에요.
+            색이 진할수록 다른 학생들이 많이 선택한 시간이에요. 시간을 누르면 10분 단위로 조정할 수 있어요.
           </p>
         </div>
         {submitted ? (
@@ -206,22 +240,33 @@ function DemoStudentBooking() {
                 {DAYS.map((d) => {
                   const key = `${d}-${h}`;
                   const closed = CLOSED.has(key);
-                  const isMine = selected.has(key);
+                  const mine = selected.get(key) ?? [];
+                  const isMine = mine.length > 0;
+                  const wholeHour = mine.length === HOUR_CELLS.length;
                   const dem = DEMAND[key] ?? 0;
-                  const lvl = heatLevel(dem, isMine);
+                  const lvl = heatLevel(dem, wholeHour);
                   return (
                     <button
                       key={key}
                       disabled={closed}
+                      aria-label={isMine ? `${pickLabel(key, mine)} 선택됨` : pickLabel(key, HOUR_CELLS)}
+                      aria-pressed={isMine}
                       onClick={() => toggle(key)}
-                      className={`relative h-12 sm:h-10 border-b border-l border-border transition group heat-${lvl}
+                      className={`relative h-12 sm:h-10 overflow-hidden border-b border-l border-border transition group heat-${lvl}
                         ${closed ? "bg-muted text-muted-foreground/60 cursor-not-allowed" : "active:scale-[0.97] hover:ring-2 hover:ring-ink/40 hover:ring-inset"}
-                        ${isMine ? "ring-2 ring-ink ring-inset z-10" : ""}
+                        ${activeHour === key && !submitted ? "ring-2 ring-ink ring-inset z-10" : ""}
                       `}
                     >
+                      {isMine && !wholeHour && (
+                        <span className="absolute inset-0 flex" aria-hidden>
+                          {HOUR_CELLS.map((minute) => (
+                            <span key={minute} className={`flex-1 ${mine.includes(minute) ? "bg-primary" : ""}`} />
+                          ))}
+                        </span>
+                      )}
                       {closed ? (
                         <Lock className="absolute inset-0 m-auto h-3 w-3 text-muted-foreground/60" />
-                      ) : isMine ? (
+                      ) : wholeHour ? (
                         <Check className="absolute inset-0 m-auto h-4 w-4 text-white" />
                       ) : null}
                     </button>
@@ -231,11 +276,36 @@ function DemoStudentBooking() {
             ))}
           </div>
         </div>
-        <p className="mt-2 text-center text-[11px] text-ink-soft sm:hidden">셀을 탭해서 가능한 시간을 골라주세요.</p>
+        <p className="mt-2 text-center text-[11px] text-ink-soft sm:hidden">시간을 탭한 뒤, 아래에서 10분 단위로 다듬어 보세요.</p>
       </div>
 
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(720px,calc(100vw-24px))]">
-        <div className="rounded-2xl bg-ink text-white shadow-pink p-3 flex items-center gap-2.5">
+        <div className="rounded-2xl bg-ink text-white shadow-pink p-3">
+          {activeHour && selected.has(activeHour) && !submitted && !unavailable && (
+            <div className="mb-2.5 flex items-center gap-2" role="group" aria-label="10분 단위 선택">
+              <span className="shrink-0 text-[13px] font-extrabold tabular-nums">
+                {pickLabel(activeHour, HOUR_CELLS)}
+              </span>
+              <div className="grid flex-1 grid-cols-6 gap-1">
+                {HOUR_CELLS.map((minute) => {
+                  const on = selected.get(activeHour)?.includes(minute) ?? false;
+                  return (
+                    <button
+                      key={minute}
+                      type="button"
+                      aria-pressed={on}
+                      aria-label={`${minute}분부터 10분`}
+                      onClick={() => toggleMinute(activeHour, minute)}
+                      className={`h-10 rounded-lg text-[13px] font-extrabold tabular-nums transition ${on ? "bg-primary text-white" : "bg-white/15 text-white/70 hover:bg-white/25"}`}
+                    >
+                      :{String(minute).padStart(2, "0")}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <div className="flex items-center gap-2.5">
           <div className={`flex-1 min-w-0 flex items-center gap-2.5 transition ${submitted ? "opacity-55 pointer-events-none" : ""}`}>
             <button
               onClick={onUnavailableClick}
@@ -262,15 +332,15 @@ function DemoStudentBooking() {
                       key={s}
                       className="shrink-0 inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-7 rounded-full bg-white/15 text-white text-[12px] font-bold"
                     >
-                      {s.replace("-", " ")}시
+                      <button type="button" onClick={() => setActiveHour(s)}>
+                        {pickLabel(s, selected.get(s) ?? [])}
+                      </button>
                       <button
+                        aria-label="선택 취소"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelected((p) => {
-                            const n = new Set(p);
-                            n.delete(s);
-                            return n;
-                          });
+                          setHourMinutes(s, []);
+                          if (activeHour === s) setActiveHour(null);
                         }}
                         className="opacity-70 hover:opacity-100"
                       >
@@ -289,6 +359,7 @@ function DemoStudentBooking() {
           >
             {submitted ? "수정 제출" : "제출"} <Check className="h-4 w-4" />
           </button>
+          </div>
         </div>
       </div>
 
