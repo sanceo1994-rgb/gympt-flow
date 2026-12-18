@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { onLiveSite, overview, publicHead } from "@/lib/search-head";
 import { AppShell } from "@/components/AppShell";
 import { ArrowRight, Check, Sparkles, Zap, Star } from "lucide-react";
 import heroDumbbell from "@/assets/hero-dumbbell.png";
@@ -14,12 +15,7 @@ import { Reveal } from "@/components/Reveal";
 import { useAuth } from "@/hooks/use-auth";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "픽짐피티 PickGymPT — PT 트레이너 일정 비서" },
-      { name: "description", content: "PT 일정 조율을 카톡으로 하나씩? 픽짐피티가 학생 선호 시간을 모아 AI 최적 시간표를 만들어드려요." },
-    ],
-  }),
+  head: () => publicHead("/", "픽짐피티 PickGymPT — PT 트레이너 일정 비서"),
   component: Landing,
 });
 
@@ -34,6 +30,15 @@ function Landing() {
       <AISection />
       <MockPreview />
       <PricingPreview />
+      {onLiveSite() && (
+        <section className="mt-12 rounded-2xl border border-border p-6">
+          <h2 className="text-xl font-bold">픽짐피티로 PT 예약은 어떻게 하나요?</h2>
+          <p className="mt-3 leading-relaxed text-ink-soft">{overview}</p>
+          <Link to="/pricing" className="mt-4 inline-block font-semibold underline underline-offset-4">
+            회원 수별 요금제 비교하기
+          </Link>
+        </section>
+      )}
       <ReferralCard />
       <FinalCTA />
     </AppShell>

@@ -86,6 +86,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
+      { name: "robots", content: "noindex, nofollow" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "픽짐피티 PickGymPT — PT 일정 비서" },
       { name: "description", content: "운동은 선생님이, 일정은 픽짐피티가. 학생은 원하는 시간을 고르고, AI가 가장 많은 수업이 가능한 최적 시간표를 만들어드려요." },

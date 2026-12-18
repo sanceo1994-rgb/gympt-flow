@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { publicHead } from "@/lib/search-head";
 import { AppShell } from "@/components/AppShell";
 import { annualPrice, SUBSCRIPTION_PLANS } from "@/lib/subscription-plans";
 import { Check, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 export const Route = createFileRoute("/pricing")({
-  head: () => ({ meta: [{ title: "요금제 — 픽짐피티 PickGymPT" }] }),
+  head: () => publicHead("/pricing", "요금제 — 픽짐피티 PickGymPT"),
   component: Pricing,
 });
 
