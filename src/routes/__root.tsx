@@ -101,8 +101,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", type: "image/png", sizes: "32x32", href: "/pickgympt-tab-transparent.png" },
-      { rel: "shortcut icon", type: "image/png", href: "/pickgympt-tab-transparent.png" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: "/pickgympt-touch-transparent.png" },
+      { rel: "shortcut icon", href: "/favicon.ico" },
       { rel: "apple-touch-icon", sizes: "192x192", href: "/pickgympt-touch-transparent.png" },
       { rel: "preconnect", href: "https://cdn.jsdelivr.net" },
     ],
